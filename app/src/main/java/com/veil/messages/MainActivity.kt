@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -69,6 +70,10 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         SecureStore.init(this)
         MessageStore.load()
+
+        // Privacy: block screenshots and hide contents in the recent-apps preview,
+        // matching Vault's posture.
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
 
         setContent {
             VeilTheme {
@@ -289,9 +294,11 @@ private fun openAppSettings(activity: FragmentActivity) {
     )
 }
 
+// Class 3 ("strong") biometrics only: convenience unlocks like camera-based face
+// recognition are too easy to spoof to guard a private message archive.
 private fun biometricAvailable(activity: FragmentActivity): Boolean =
     BiometricManager.from(activity)
-        .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
+        .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
 
 private fun showBiometricPrompt(activity: FragmentActivity, onSuccess: () -> Unit) {
     val executor = ContextCompat.getMainExecutor(activity)
@@ -302,7 +309,7 @@ private fun showBiometricPrompt(activity: FragmentActivity, onSuccess: () -> Uni
         .setTitle("Unlock Echo")
         .setSubtitle("Use biometrics to open your messages")
         .setNegativeButtonText("Use Passcode")
-        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
         .build()
     prompt.authenticate(info)
 }

@@ -6,11 +6,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.security.MessageDigest
 import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 /**
  * The "locker". Gates the entire app behind a PIN (and optional biometrics).
- * The PIN is never stored — only a salted SHA-256 hash, inside the already
- * encrypted [SecureStore].
+ * The PIN is never stored — only a salted PBKDF2-HMAC-SHA256 hash, inside the
+ * already encrypted [SecureStore]. A slow KDF matters here: a 6-digit PIN has
+ * only a million candidates, so a fast hash would fall to an offline brute
+ * force in under a second if the store were ever extracted.
  *
  * Adds two protections: a configurable **auto-lock timeout** (how long the app may
  * sit in the background before it re-locks) and **passcode attempt throttling** (an
@@ -20,9 +24,14 @@ object LockState {
 
     private const val HASH_KEY = "lock_pin_hash"
     private const val SALT_KEY = "lock_pin_salt"
+    private const val KDF_KEY = "lock_pin_kdf"      // absent = legacy single-round SHA-256
     private const val TIMEOUT_KEY = "lock_timeout_ms"
     private const val ATTEMPTS_KEY = "lock_attempts"
     private const val LOCKOUT_UNTIL_KEY = "lock_lockout_until"
+
+    private const val KDF_PBKDF2_V1 = "pbkdf2_v1"
+    private const val PBKDF2_ITERATIONS = 210_000
+    private const val PBKDF2_KEY_BITS = 256
 
     /** Wrong guesses allowed before the cooldown begins. */
     const val FREE_ATTEMPTS = 5
@@ -61,7 +70,10 @@ object LockState {
 
     /** Reloads throttle state from storage. Call once after [SecureStore] is ready. */
     fun refreshSecurity() {
-        _lockoutUntil.value = SecureStore.getString(LOCKOUT_UNTIL_KEY)?.toLongOrNull() ?: 0L
+        val stored = SecureStore.getString(LOCKOUT_UNTIL_KEY)?.toLongOrNull() ?: 0L
+        // A lockout deadline can never legitimately sit more than the longest cooldown in
+        // the future — anything beyond that means the wall clock moved; don't honour it.
+        _lockoutUntil.value = minOf(stored, System.currentTimeMillis() + MAX_COOLDOWN_MS)
         _attempts.value = SecureStore.getString(ATTEMPTS_KEY)?.toIntOrNull() ?: 0
     }
 
@@ -94,7 +106,8 @@ object LockState {
     fun setPin(pin: String) {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         SecureStore.putString(SALT_KEY, salt.toHex())
-        SecureStore.putString(HASH_KEY, hash(pin, salt))
+        SecureStore.putString(HASH_KEY, pbkdf2(pin, salt).toHex())
+        SecureStore.putString(KDF_KEY, KDF_PBKDF2_V1)
         resetThrottle()
         unlock()
     }
@@ -104,11 +117,13 @@ object LockState {
         if (System.currentTimeMillis() < _lockoutUntil.value) return false
 
         val salt = SecureStore.getString(SALT_KEY)?.fromHex() ?: return false
-        val stored = SecureStore.getString(HASH_KEY) ?: return false
-        val ok = constantTimeEquals(hash(pin, salt), stored)
+        val stored = SecureStore.getString(HASH_KEY)?.fromHex() ?: return false
+        val legacy = SecureStore.getString(KDF_KEY) != KDF_PBKDF2_V1
+        val candidate = if (legacy) legacyHash(pin, salt) else pbkdf2(pin, salt)
+        val ok = MessageDigest.isEqual(candidate, stored)
         if (ok) {
-            resetThrottle()
-            unlock()
+            // PINs saved before the strong KDF re-hash themselves on first successful unlock.
+            if (legacy) setPin(pin) else { resetThrottle(); unlock() }
         } else {
             val n = _attempts.value + 1
             _attempts.value = n
@@ -130,26 +145,27 @@ object LockState {
         SecureStore.remove(LOCKOUT_UNTIL_KEY)
     }
 
+    private const val MAX_COOLDOWN_MS = 15 * 60_000L
+
     /** Escalating cooldown once the free attempts are used up. */
     private fun cooldownFor(failCount: Int): Long = when (failCount - FREE_ATTEMPTS) {
         in Int.MIN_VALUE..0 -> 0L
         1 -> 30_000L
         2 -> 60_000L
         3 -> 5 * 60_000L
-        else -> 15 * 60_000L
+        else -> MAX_COOLDOWN_MS
     }
 
-    private fun hash(pin: String, salt: ByteArray): String {
+    private fun pbkdf2(pin: String, salt: ByteArray): ByteArray {
+        val spec = PBEKeySpec(pin.toCharArray(), salt, PBKDF2_ITERATIONS, PBKDF2_KEY_BITS)
+        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+    }
+
+    /** The pre-migration hash, kept only to verify (then upgrade) PINs saved by old builds. */
+    private fun legacyHash(pin: String, salt: ByteArray): ByteArray {
         val md = MessageDigest.getInstance("SHA-256")
         md.update(salt)
-        return md.digest(pin.toByteArray()).toHex()
-    }
-
-    private fun constantTimeEquals(a: String, b: String): Boolean {
-        if (a.length != b.length) return false
-        var r = 0
-        for (i in a.indices) r = r or (a[i].code xor b[i].code)
-        return r == 0
+        return md.digest(pin.toByteArray())
     }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }

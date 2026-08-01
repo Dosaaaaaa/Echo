@@ -15,7 +15,7 @@ independently installable app.
 - **No system-contacts access** — there is **no `READ_CONTACTS`/`WRITE_CONTACTS`
   permission**. This is a self-contained book that never reads from or writes to the
   phone's shared contact provider.
-- **The Locker** — 6-digit passcode (salted SHA-256, never stored in clear) plus optional
+- **The Locker** — 6-digit passcode (salted PBKDF2-HMAC-SHA256, never stored in clear) plus optional
   fingerprint/face unlock. The app re-locks when it goes to the background, on a
   configurable auto-lock timeout, with escalating cooldowns after repeated wrong guesses.
 - **Screenshot-blocked** — the window is marked `FLAG_SECURE`, so contents are hidden

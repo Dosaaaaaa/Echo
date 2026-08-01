@@ -1,5 +1,6 @@
 package com.veil.messages.util
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -37,7 +38,12 @@ object Notifications {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID, "Messages", NotificationManager.IMPORTANCE_HIGH
-            ).apply { description = "New text messages" }
+            ).apply {
+                description = "New text messages"
+                // On a locked lock screen only the redacted public version shows —
+                // no sender, no message text.
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            }
             context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
         }
     }
@@ -85,6 +91,8 @@ object Notifications {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion(context, contentPending))
             .setContentIntent(contentPending)
             .addAction(replyAction(context, address, notifId))
             .addAction(markReadAction(context, address, notifId))
@@ -117,9 +125,22 @@ object Notifications {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion(context, null))
             .build()
         runCatching { NotificationManagerCompat.from(context).notify(notifId, notification) }
     }
+
+    /** Redacted stand-in for the locked lock screen: no sender, no message content. */
+    private fun publicVersion(context: Context, contentIntent: PendingIntent?): Notification =
+        NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("New message")
+            .setColor(ACCENT_COLOR)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true)
+            .apply { contentIntent?.let { setContentIntent(it) } }
+            .build()
 
     private fun replyIntent(context: Context, address: String, notifId: Int, requestCode: Int): PendingIntent {
         val intent = Intent(context, NotificationReplyReceiver::class.java).apply {

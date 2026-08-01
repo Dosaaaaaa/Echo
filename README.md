@@ -15,7 +15,7 @@ Echo's visual language and security model but installs as a separate app.
 - **Encrypted at rest.** Messages, contacts and the passcode live in
   `EncryptedSharedPreferences` (AES-256-GCM) with the master key held in the
   hardware-backed Android Keystore. Nothing is stored in clear.
-- **The Locker.** A 6-digit passcode (salted SHA-256, never stored in clear)
+- **The Locker.** A 6-digit passcode (salted PBKDF2-HMAC-SHA256, never stored in clear)
   plus optional fingerprint/face unlock. The app re-locks when it goes to the
   background, on a configurable auto-lock timeout, and applies escalating
   cooldowns after repeated wrong guesses.

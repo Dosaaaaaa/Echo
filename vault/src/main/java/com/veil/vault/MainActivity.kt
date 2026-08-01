@@ -118,9 +118,11 @@ private fun AppRoot(activity: FragmentActivity) {
     }
 }
 
+// Class 3 ("strong") biometrics only: convenience unlocks like camera-based face
+// recognition are too easy to spoof to guard a private address book.
 private fun biometricAvailable(activity: FragmentActivity): Boolean =
     BiometricManager.from(activity)
-        .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
+        .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
 
 private fun showBiometricPrompt(activity: FragmentActivity, onSuccess: () -> Unit) {
     val executor = ContextCompat.getMainExecutor(activity)
@@ -131,7 +133,7 @@ private fun showBiometricPrompt(activity: FragmentActivity, onSuccess: () -> Uni
         .setTitle("Unlock Vault")
         .setSubtitle("Use biometrics to open your contacts")
         .setNegativeButtonText("Use Passcode")
-        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
         .build()
     prompt.authenticate(info)
 }

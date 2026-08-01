@@ -43,7 +43,10 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            if (hasSigning) signingConfig = signingConfigs.getByName("release")
+            // Without a keystore the APK would otherwise ship unsigned, and Android
+            // refuses to install an unsigned APK. Debug signing keeps a fresh clone
+            // installable; the debug key is public, so real builds need a keystore.
+            signingConfig = signingConfigs.getByName(if (hasSigning) "release" else "debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
