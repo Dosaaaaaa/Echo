@@ -9,6 +9,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChatBubbleOutline
@@ -24,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,6 +41,10 @@ import com.veil.messages.ui.theme.Divider
 import com.veil.messages.ui.theme.SecondaryText
 import com.veil.messages.ui.theme.avatarGradient
 import com.veil.messages.ui.theme.iMessageBlue
+import com.veil.messages.util.Contacts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,14 +63,25 @@ fun ConversationListScreen(
     var actionsFor by remember { mutableStateOf<Conversation?>(null) }
     var query by remember { mutableStateOf("") }
     val unreadTotal = conversations.sumOf { it.unreadCount }
+    val context = LocalContext.current
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
     val book by ContactStore.contacts.collectAsState()
     val pinnedKeys by Pins.pinned.collectAsState()
 
-    // Search resolves each thread's saved name first, so typing "mom" finds her even though
-    // the thread itself is filed under a phone number. Message text is searched too.
-    val matches = remember(conversations, book, query) {
-        conversations.filter { matchesQuery(it, ContactStore.nameFor(it.title) ?: "", query) }
+    // Search has to resolve names the same way the rows do, or it silently can't find people
+    // the inbox is plainly showing: the rows fall back to the *system* address book, so matching
+    // on the private book alone missed every thread named from system contacts. Resolved off the
+    // main thread in one pass (Contacts.nameFor caches), then searched as plain strings so
+    // typing is never blocked on a content-resolver query.
+    val names by produceState(initialValue = emptyMap<String, String>(), conversations, book) {
+        value = withContext(Dispatchers.IO) {
+            conversations.associate { it.title to Contacts.nameFor(context, it.title) }
+        }
+    }
+    val matches = remember(conversations, names, query) {
+        conversations.filter { matchesQuery(it, names[it.title].orEmpty(), query) }
     }
     val pinned = remember(matches, pinnedKeys) { matches.filter { Pins.keyFor(it.title) in pinnedKeys } }
     val others = remember(matches, pinnedKeys) { matches.filterNot { Pins.keyFor(it.title) in pinnedKeys } }
@@ -109,6 +126,7 @@ fun ConversationListScreen(
             matches.isEmpty() -> NoResults(Modifier.padding(padding), query)
             else -> LazyColumn(
                 Modifier.padding(padding).fillMaxSize(),
+                state = listState,
                 // The "Pinned" label brings its own top breathing room when it's there.
                 contentPadding = PaddingValues(top = if (pinned.isEmpty()) 4.dp else 0.dp, bottom = 4.dp)
             ) {
@@ -148,7 +166,14 @@ fun ConversationListScreen(
                         if (isPinned) "Unpin from top" else "Pin to top",
                         fontSize = 16.sp,
                         modifier = Modifier.fillMaxWidth()
-                            .clickable { onTogglePin(convo.title); actionsFor = null }
+                            .clickable {
+                                onTogglePin(convo.title)
+                                actionsFor = null
+                                // The pinned group is inserted *above* the current rows, and a
+                                // LazyColumn holds its anchor — so without this the thread you
+                                // just pinned scrolls off the top and reads as "it vanished".
+                                scope.launch { listState.animateScrollToItem(0) }
+                            }
                             .padding(vertical = 14.dp)
                     )
                     HorizontalDivider(color = Divider)
