@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Chrome / brushed-silver speech bubble, centered in the adaptive-icon safe zone. -->
+
+    <!-- Soft contact shadow beneath the bubble for depth. -->
+    <path
+        android:pathData="M54,33 C69,33 82,42 82,53 C82,64 71,72 58,73 C55,73 52,73 50,73 L38,82 L45,71 C35,69 28,62 28,53 C28,42 39,33 54,33 Z"
+        android:fillColor="#33000000" />
+
+    <!-- Dark rim around the chrome, matching the original render. -->
+    <path
+        android:pathData="M54,29 C69,29 81,38 81,49 C81,60 71,69 58,70 C55,70 52,70 50,70 L38,79 L45,68 C35,66 27,59 27,49 C27,38 39,29 54,29 Z"
+        android:fillColor="#FF15161A" />
+
+    <!-- Metallic bubble body with a diagonal chrome gradient. -->
+    <path
+        android:pathData="M54,31 C68,31 79,39 79,49 C79,59 70,67 57,68 C54,68 52,68 50,68 L40,76 L46,67 C36,65 29,58 29,49 C29,39 40,31 54,31 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="34" android:startY="33"
+                android:endX="72" android:endY="72">
+                <item android:offset="0.0" android:color="#FFF6F8FA" />
+                <item android:offset="0.22" android:color="#FFC5CAD0" />
+                <item android:offset="0.42" android:color="#FF7B818A" />
+                <item android:offset="0.5" android:color="#FF3C4046" />
+                <item android:offset="0.58" android:color="#FF868D96" />
+                <item android:offset="0.78" android:color="#FFD9DDE2" />
+                <item android:offset="1.0" android:color="#FF9096A0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Upper specular highlight to sell the glossy chrome reflection. -->
+    <path
+        android:pathData="M45,36 C53,33 64,34 71,39 C66,41 58,42 51,44 C47,45 44,44 43,42 C42,40 43,37 45,36 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54" android:startY="34"
+                android:endX="54" android:endY="45">
+                <item android:offset="0.0" android:color="#E6FFFFFF" />
+                <item android:offset="1.0" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+</vector>

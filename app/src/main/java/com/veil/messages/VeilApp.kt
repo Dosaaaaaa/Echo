@@ -1,0 +1,32 @@
+package com.veil.messages
+
+import android.app.Application
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import com.veil.messages.data.ContactStore
+import com.veil.messages.data.MessageStore
+import com.veil.messages.data.QuickReplies
+import com.veil.messages.data.SecureStore
+import com.veil.messages.lock.LockState
+import com.veil.messages.util.Notifications
+
+class VeilApp : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        SecureStore.init(this)
+        MessageStore.load()
+        QuickReplies.refresh()
+        ContactStore.refresh()
+        LockState.refreshSecurity()
+        Notifications.ensureChannel(this)
+
+        // Re-lock when the app leaves the foreground, honouring the auto-lock timeout,
+        // and re-check on return in case the grace period elapsed while backgrounded.
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStop(owner: LifecycleOwner) = LockState.onBackground()
+            override fun onStart(owner: LifecycleOwner) = LockState.lockIfTimedOut()
+        })
+    }
+}

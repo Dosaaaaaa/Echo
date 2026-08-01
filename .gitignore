@@ -1,0 +1,27 @@
+# Gradle / build output
+.gradle/
+build/
+captures/
+.kotlin/
+build-log.txt
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+.cxx/
+
+# Machine-specific SDK location
+local.properties
+
+# Signing material — never commit these
+*.jks
+*.keystore
+keystore.properties
+
+# Prebuilt binaries (published as GitHub Release assets instead)
+*.apk
+*.aab
+
+# OS noise
+.DS_Store
+Thumbs.db

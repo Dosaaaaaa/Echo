@@ -1,0 +1,382 @@
+package com.veil.messages.ui
+
+import android.Manifest
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PersonAddAlt
+import androidx.compose.material.icons.filled.PersonOutline
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.veil.messages.data.Contact
+import com.veil.messages.data.ContactStore
+import com.veil.messages.lock.LockState
+import com.veil.messages.ui.theme.Divider
+import com.veil.messages.ui.theme.SecondaryText
+import com.veil.messages.ui.theme.avatarGradient
+import com.veil.messages.ui.theme.iMessageBlue
+import com.veil.messages.ui.theme.iMessageGreen
+import com.veil.messages.util.Contacts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Private, encrypted address book — add/edit/delete contacts; tap one to message them. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ContactsScreen(
+    onBack: () -> Unit,
+    onMessage: (number: String) -> Unit
+) {
+    val contacts by ContactStore.contacts.collectAsState()
+    var editing by remember { mutableStateOf<Contact?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    // In-app bulk importer. We read the system address book *ourselves* and show an
+    // in-app multi-select (with select-all) instead of the system one-at-a-time picker —
+    // so the user never leaves the app, the locker isn't tripped, and many contacts can
+    // come in at once. Numbers already saved are skipped.
+    var importList by remember { mutableStateOf<List<Contacts.SystemContact>?>(null) }
+    var loadingImport by remember { mutableStateOf(false) }
+
+    fun loadSystemContacts() {
+        loadingImport = true
+        scope.launch {
+            val all = withContext(Dispatchers.IO) { Contacts.readAllSystemContacts(context) }
+            loadingImport = false
+            if (all.isEmpty()) {
+                Toast.makeText(context, "No contacts with phone numbers found on this phone.", Toast.LENGTH_LONG).show()
+            } else {
+                importList = all
+            }
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) loadSystemContacts()
+        else Toast.makeText(context, "Contacts permission is needed to import from your phone.", Toast.LENGTH_LONG).show()
+    }
+
+    fun importFromPhone() {
+        if (Contacts.hasPermission(context)) {
+            loadSystemContacts()
+        } else {
+            // Permission dialog briefly backgrounds us — don't let that re-lock the app.
+            LockState.beginTrustedExcursion()
+            permissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            AppHeader(
+                title = "Contacts",
+                subtitle = if (contacts.isEmpty()) null else "${contacts.size} saved",
+                onBack = onBack,
+                actions = {
+                    if (loadingImport) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp, color = iMessageBlue
+                        )
+                        Spacer(Modifier.width(12.dp))
+                    } else {
+                        IconButton(onClick = { importFromPhone() }) {
+                            Icon(Icons.Filled.PersonAddAlt, "Import from phone contacts", tint = iMessageBlue)
+                        }
+                    }
+                    IconButton(onClick = { creating = true }) {
+                        Icon(Icons.Filled.Add, "Add contact", tint = iMessageBlue)
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        if (contacts.isEmpty()) {
+            EmptyContacts(
+                modifier = Modifier.padding(padding),
+                onAdd = { creating = true },
+                onImport = { importFromPhone() }
+            )
+        } else {
+            LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+                item {
+                    PrivacyNote()
+                    HorizontalDivider(color = Divider)
+                }
+                items(contacts, key = { it.id }) { c ->
+                    ContactRow(
+                        contact = c,
+                        onMessage = { onMessage(c.number) },
+                        onEdit = { editing = c },
+                        onDelete = { ContactStore.delete(c.id) }
+                    )
+                    HorizontalDivider(color = Divider, modifier = Modifier.padding(start = 80.dp))
+                }
+            }
+        }
+    }
+
+    if (creating) {
+        ContactEditor(
+            initial = null,
+            onDismiss = { creating = false },
+            onSave = { name, number -> ContactStore.upsert(name, number); creating = false }
+        )
+    }
+    editing?.let { c ->
+        ContactEditor(
+            initial = c,
+            onDismiss = { editing = null },
+            onSave = { name, number -> ContactStore.upsert(name, number, c.id); editing = null }
+        )
+    }
+    importList?.let { all ->
+        ImportContactsDialog(
+            all = all,
+            onDismiss = { importList = null },
+            onImport = { selected ->
+                val added = ContactStore.importMany(selected.map { it.name to it.number })
+                val skipped = selected.size - added
+                val msg = when {
+                    added == 0 -> "Those contacts are already saved."
+                    skipped > 0 -> "Imported $added contact(s); $skipped already saved."
+                    else -> "Imported $added contact(s)."
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                importList = null
+            }
+        )
+    }
+}
+
+/**
+ * In-app multi-select for copying phone contacts into the private encrypted book.
+ * Includes a Select-all toggle and per-row checkboxes; nothing is read or written until
+ * the user confirms. Stays entirely inside the app so the locker is never disturbed.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ImportContactsDialog(
+    all: List<Contacts.SystemContact>,
+    onDismiss: () -> Unit,
+    onImport: (List<Contacts.SystemContact>) -> Unit
+) {
+    val selected = remember { mutableStateListOf<Contacts.SystemContact>().apply { addAll(all) } }
+    val allSelected = selected.size == all.size
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Import from phone") },
+        text = {
+            Column {
+                Text(
+                    "Choose who to copy into your private, encrypted contacts. Nothing syncs back.",
+                    fontSize = 13.sp, color = SecondaryText
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable {
+                            if (allSelected) selected.clear()
+                            else { selected.clear(); selected.addAll(all) }
+                        }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(checked = allSelected, onCheckedChange = {
+                        if (allSelected) selected.clear()
+                        else { selected.clear(); selected.addAll(all) }
+                    })
+                    Text("Select all (${all.size})", fontWeight = FontWeight.SemiBold)
+                }
+                HorizontalDivider(color = Divider)
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                    items(all, key = { it.number }) { sc ->
+                        val isChecked = sc in selected
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable { if (isChecked) selected.remove(sc) else selected.add(sc) }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = { if (isChecked) selected.remove(sc) else selected.add(sc) }
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(sc.name, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(sc.number, fontSize = 13.sp, color = SecondaryText, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onImport(selected.toList()) },
+                enabled = selected.isNotEmpty()
+            ) { Text("Import (${selected.size})") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun PrivacyNote() {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Filled.Lock, null, tint = iMessageGreen, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "Stored encrypted on this device only — never synced or uploaded.",
+            fontSize = 12.sp, color = SecondaryText
+        )
+    }
+}
+
+@Composable
+private fun ContactRow(
+    contact: Contact,
+    onMessage: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onMessage() }.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val display = contact.name.ifBlank { contact.number }
+        Box(
+            Modifier.size(48.dp)
+                .shadow(4.dp, CircleShape)
+                .clip(CircleShape)
+                .background(avatarGradient(display)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                contact.name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
+                color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                contact.name.ifBlank { contact.number },
+                fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(contact.number, fontSize = 14.sp, color = SecondaryText, maxLines = 1)
+        }
+        TextButton(onClick = onEdit) { Text("Edit") }
+        IconButton(onClick = onDelete) {
+            Icon(Icons.Filled.Delete, "Delete", tint = SecondaryText)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ContactEditor(
+    initial: Contact?,
+    onDismiss: () -> Unit,
+    onSave: (name: String, number: String) -> Unit
+) {
+    var name by remember { mutableStateOf(initial?.name ?: "") }
+    var number by remember { mutableStateOf(initial?.number ?: "") }
+    val canSave = name.isNotBlank() && number.isNotBlank()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "New contact" else "Edit contact") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = number,
+                    onValueChange = { number = it },
+                    label = { Text("Phone number") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (canSave) onSave(name.trim(), number.trim()) }, enabled = canSave) {
+                Text("Save")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun EmptyContacts(modifier: Modifier, onAdd: () -> Unit, onImport: () -> Unit) {
+    Column(
+        modifier.fillMaxSize().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(Icons.Filled.PersonOutline, null, tint = Divider, modifier = Modifier.size(72.dp))
+        Spacer(Modifier.height(16.dp))
+        Text("No contacts yet", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Add people here to see their names on messages. Everything stays encrypted on this " +
+                "device — no system access, no sync, fully private.",
+            fontSize = 14.sp, color = SecondaryText, textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(20.dp))
+        Button(onClick = onAdd) {
+            Icon(Icons.Filled.Add, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Add contact")
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = onImport) {
+            Icon(Icons.Filled.PersonAddAlt, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Import from phone")
+        }
+    }
+}

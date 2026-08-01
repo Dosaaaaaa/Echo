@@ -1,0 +1,30 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- A minimalist padlock, centered in the safe zone — the mark for a private vault. -->
+
+    <!-- Shackle (the arched top loop) -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M45,53 L45,45 A9,9 0 0 1 63,45 L63,53" />
+
+    <!-- Body -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M44,52 L64,52 A6,6 0 0 1 70,58 L70,71 A6,6 0 0 1 64,77 L44,77 A6,6 0 0 1 38,71 L38,58 A6,6 0 0 1 44,52 Z" />
+
+    <!-- Keyhole -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M54,60 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M52.5,63 L55.5,63 L56.5,71 L51.5,71 Z" />
+</vector>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Solid speech-bubble silhouette for themed (monochrome) icons. -->
+    <path
+        android:pathData="M54,31 C68,31 79,39 79,49 C79,59 70,67 57,68 C54,68 52,68 50,68 L40,76 L46,67 C36,65 29,58 29,49 C29,39 40,31 54,31 Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

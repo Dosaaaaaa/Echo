@@ -1,0 +1,166 @@
+package com.veil.messages.ui
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.veil.messages.ui.theme.AccentGradient
+import com.veil.messages.ui.theme.SecondaryText
+import com.veil.messages.ui.theme.iMessageBlue
+
+/**
+ * The single header used across every screen so the app reads as one considered
+ * product rather than a patchwork. It renders an iOS-style large title with an
+ * optional quiet subtitle, a back affordance, and trailing actions — all aligned
+ * to a shared grid so navigating between screens feels seamless.
+ */
+@Composable
+fun AppHeader(
+    title: String,
+    subtitle: String? = null,
+    subtitleColor: Color = SecondaryText,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    Column(Modifier.statusBarsPadding()) {
+        if (onBack != null) {
+            // Pushed screens: a slim strip carries the back affordance (left) and any
+            // action icons (right), with the large title anchored just below it.
+            Row(
+                Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = iMessageBlue)
+                }
+                Spacer(Modifier.weight(1f))
+                actions()
+            }
+            HeaderTitle(
+                title, subtitle, subtitleColor,
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 12.dp)
+            )
+        } else {
+            // Root screens: the large title and its action icons share a single row —
+            // no lonely top strip, no odd gap above the title.
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HeaderTitle(title, subtitle, subtitleColor, Modifier.weight(1f))
+                actions()
+            }
+        }
+    }
+}
+
+/** The large title with its optional quiet subtitle — shared by both header layouts. */
+@Composable
+private fun HeaderTitle(
+    title: String,
+    subtitle: String?,
+    subtitleColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier) {
+        Text(title, style = MaterialTheme.typography.headlineLarge)
+        if (subtitle != null) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                subtitle,
+                fontSize = 13.sp,
+                color = subtitleColor,
+                fontWeight = if (subtitleColor == SecondaryText) FontWeight.Normal else FontWeight.Medium
+            )
+        }
+    }
+}
+
+/**
+ * A grouped settings surface. Related rows sit together on a single rounded,
+ * lightly-raised card — the pattern that separates a "settings form" from a
+ * finished app. An optional caption sits quietly above the card.
+ */
+@Composable
+fun SettingsGroup(
+    caption: String? = null,
+    content: @Composable () -> Unit
+) {
+    Column(Modifier.fillMaxWidth()) {
+        if (caption != null) {
+            Text(
+                caption.uppercase(),
+                fontSize = 12.sp,
+                letterSpacing = 0.6.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = SecondaryText,
+                modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
+            )
+        }
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(18.dp),
+            tonalElevation = 2.dp,
+            shadowElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(vertical = 4.dp)) { content() }
+        }
+    }
+}
+
+/**
+ * The filled, gradient circular send button. It springs to life only when there is
+ * something to send — the accent gradient and a subtle scale-in read as "ready". Shared
+ * by the chat composer and the new-message composer so both send in exactly one gesture.
+ */
+@Composable
+fun GradientSendButton(enabled: Boolean, size: Int = 42, onSend: () -> Unit) {
+    val scale by animateFloatAsState(if (enabled) 1f else 0.82f, label = "sendScale")
+    val background: Brush =
+        if (enabled) AccentGradient else SolidColor(MaterialTheme.colorScheme.surfaceVariant)
+    Box(
+        Modifier.size(size.dp).scale(scale).clip(CircleShape).background(background)
+            .clickable(enabled = enabled) { onSend() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.AutoMirrored.Filled.Send, "Send",
+            tint = if (enabled) Color.White else SecondaryText,
+            modifier = Modifier.size((size * 0.48f).dp)
+        )
+    }
+}

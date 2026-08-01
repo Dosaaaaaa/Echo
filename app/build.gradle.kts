@@ -1,0 +1,105 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
+}
+
+// Signing is opt-in: drop a keystore.properties next to the root build file
+// (see README) to sign release builds. Without it the build still works and
+// falls back to the standard debug signing, so a fresh clone compiles as-is.
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val hasSigning = keystoreProps.getProperty("storeFile")
+    ?.let { rootProject.file(it).exists() } == true
+
+android {
+    namespace = "com.veil.messages"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.veil.messages"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 12
+        versionName = "1.11-echo"
+        vectorDrawables { useSupportLibrary = true }
+    }
+
+    signingConfigs {
+        if (hasSigning) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                // PKCS12 keystore: the key password must match the store password.
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            if (hasSigning) signingConfig = signingConfigs.getByName("release")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+
+    buildFeatures { compose = true }
+
+    lint {
+        // Don't fail the release build on lint warnings for this sideload APK.
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/NOTICE.md", "META-INF/LICENSE.md",
+                "META-INF/NOTICE", "META-INF/LICENSE",
+                "META-INF/DEPENDENCIES", "META-INF/*.kotlin_module"
+            )
+        }
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-process:2.8.7")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    // >= 1.3.0 required for the ActivityResult APIs used with FragmentActivity.
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
+
+    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    implementation(composeBom)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.navigation:navigation-compose:2.8.5")
+
+    // Encrypted-at-rest storage for messages, credentials and the app-lock PIN.
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    // Biometric / device-credential unlock for the locker.
+    implementation("androidx.biometric:biometric:1.1.0")
+
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    debugImplementation("androidx.compose.ui:ui-tooling")
+}

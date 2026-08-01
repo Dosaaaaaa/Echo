@@ -1,0 +1,93 @@
+# Echo — Private Messages
+
+An Apple-Messages–style SMS client for Android, built around a simple rule:
+**your messages never leave your phone.** Echo has **no `INTERNET` permission**,
+no Google Play Services, no Firebase, no analytics and no accounts. Everything
+is encrypted on the device and gated behind a **passcode + biometric locker**.
+
+The repo also contains **Vault**, a companion encrypted address book that shares
+Echo's visual language and security model but installs as a separate app.
+
+## Privacy posture
+
+- **Physically offline.** The app declares no `INTERNET` permission, so messages
+  cannot be exfiltrated even in principle. SMS arrives over the cellular radio.
+- **Encrypted at rest.** Messages, contacts and the passcode live in
+  `EncryptedSharedPreferences` (AES-256-GCM) with the master key held in the
+  hardware-backed Android Keystore. Nothing is stored in clear.
+- **The Locker.** A 6-digit passcode (salted SHA-256, never stored in clear)
+  plus optional fingerprint/face unlock. The app re-locks when it goes to the
+  background, on a configurable auto-lock timeout, and applies escalating
+  cooldowns after repeated wrong guesses.
+- **No backups.** Cloud and device-transfer backups are disabled for all app data.
+- **No tracking.** No analytics SDKs, no Play Services, no crash reporters.
+
+## Features
+
+- **iMessage-style UI** — conversation list, chat threads and blue/grey bubbles,
+  built with Jetpack Compose and Material 3.
+- **Full SMS client** — send, receive and read texts; qualifies as the Android
+  **default SMS app** (MMS receiver and headless quick-reply service included).
+- **Multi-recipient compose** — add several recipients as removable chips and
+  send in one action; each person still keeps their own private thread.
+- **Full-screen contact picker** — tick multiple contacts and confirm with Done.
+  Reads from the private encrypted address book, fully offline.
+- **Conversation-style notifications** — incoming texts use Android's
+  `MessagingStyle` layout with inline and canned replies straight from the shade.
+- **Contact-name resolution** — optionally resolves numbers against your address
+  book (`READ_CONTACTS`), inside Echo, without handing off to another app.
+
+See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) for the full change history, and
+[`vault/README.md`](vault/README.md) for the Vault companion app.
+
+## Permissions, and why each is needed
+
+| Permission | Why |
+| --- | --- |
+| `RECEIVE_SMS` / `READ_SMS` / `SEND_SMS` | Core SMS send and receive. |
+| `RECEIVE_MMS` | Required to be eligible as the default SMS app. |
+| `READ_CONTACTS` | Optional — resolve phone numbers to contact names. |
+| `POST_NOTIFICATIONS` | Show incoming-message notifications (Android 13+). |
+| `USE_BIOMETRIC` | Fingerprint / face unlock for the locker. |
+
+There is deliberately **no `INTERNET` permission**.
+
+## Build
+
+Requires the **Android SDK (platform 36)** and a **JDK 17–21**.
+
+```bash
+./gradlew :app:assembleRelease      # Echo
+./gradlew :vault:assembleRelease    # Vault
+```
+
+Or open the folder in **Android Studio** and use **Build ▸ Build APK(s)**.
+Output lands in `app/build/outputs/apk/release/`.
+
+### Signing
+
+Release signing is opt-in and no keystore is committed to this repo. Without one
+the build still succeeds and falls back to standard debug signing.
+
+To sign your own builds, generate a keystore and point Gradle at it:
+
+```bash
+keytool -genkeypair -v -keystore echo-release.jks -alias echo \
+        -keyalg RSA -keysize 2048 -validity 10000
+
+cp keystore.properties.example keystore.properties   # then fill it in
+```
+
+`keystore.properties` and `*.jks` are gitignored. Keep them out of version control.
+
+## Install
+
+1. Copy the APK to your device, or `adb install app-release.apk`.
+2. Allow "install from unknown sources" if prompted.
+3. On first launch, create your passcode — that's your locker.
+4. Set Echo as your default SMS app when prompted, so it receives texts.
+
+## Tech
+
+Kotlin · Jetpack Compose · Material 3 · AndroidX Security-Crypto · AndroidX
+Biometric · kotlinx.serialization. minSdk 26, targetSdk 36.
