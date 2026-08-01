@@ -26,8 +26,59 @@ object MessageStore {
     fun load() {
         val raw = SecureStore.getString(KEY) ?: return
         runCatching { json.decodeFromString<List<Conversation>>(raw) }
-            .onSuccess { _conversations.value = it.sortedByDescending { c -> c.lastTimestamp } }
+            .onSuccess { stored ->
+                val merged = mergeByThreadKey(stored)
+                val sorted = merged.sortedByDescending { it.lastTimestamp }
+                _conversations.value = sorted
+                // Threads used to be keyed on the raw address text, so one person could end up
+                // with a thread per spelling of their number. Write the merge back once rather
+                // than re-doing it on every launch.
+                val wasSplit = merged.size != stored.size ||
+                    stored.any { it.id != conversationId(it.channel, it.title) }
+                if (wasSplit) persist(sorted)
+            }
     }
+
+    /**
+     * Collapses threads that resolve to the same person into one, for stores written before
+     * thread ids were normalised. Messages are combined (dropping duplicates), re-pointed at
+     * the surviving thread and put back in chronological order.
+     */
+    internal fun mergeByThreadKey(stored: List<Conversation>): List<Conversation> {
+        val byKey = LinkedHashMap<String, Conversation>()
+        // Oldest first, so the thread the user has had longest keeps its place in the list.
+        for (convo in stored.sortedBy { it.lastTimestamp }) {
+            val id = conversationId(convo.channel, convo.title)
+            val existing = byKey[id]
+            byKey[id] = if (existing == null) {
+                convo.copy(id = id, messages = convo.messages.toMutableList())
+            } else {
+                val combined = existing.messages.toMutableList()
+                convo.messages.forEach { m ->
+                    val duplicate = combined.any {
+                        it.body == m.body && it.timestamp == m.timestamp && it.incoming == m.incoming
+                    }
+                    if (!duplicate) combined.add(m)
+                }
+                existing.copy(title = preferredAddress(existing.title, convo.title), messages = combined)
+            }
+        }
+        return byKey.values.map { convo ->
+            val messages = convo.messages
+                .map { if (it.conversationId == convo.id) it else it.copy(conversationId = convo.id) }
+                .sortedBy { it.timestamp }
+                .toMutableList()
+            convo.copy(messages = messages)
+        }
+    }
+
+    /**
+     * Between two spellings of one number, the one carrying more digits wins — it's the form
+     * that still dials correctly from anywhere, since the shorter one is usually missing a
+     * country code. This is the address replies are sent to, so it's worth keeping the good one.
+     */
+    private fun preferredAddress(current: String, candidate: String): String =
+        if (PhoneNumbers.digits(candidate).length > PhoneNumbers.digits(current).length) candidate else current
 
     private fun persist(list: List<Conversation>) {
         SecureStore.putString(KEY, json.encodeToString(list))
@@ -35,8 +86,15 @@ object MessageStore {
 
     fun conversation(id: String): Conversation? = _conversations.value.firstOrNull { it.id == id }
 
+    /**
+     * The identity of a thread. Keyed on the *normalised* number, not the raw text: the same
+     * person reaches us as "+919876543210" from the carrier and as "9876543210" from the address
+     * book, and keying on the spelling gave them one thread per format — outgoing messages landed
+     * in one, their replies in the other. [PhoneNumbers.key] collapses both to the same identity
+     * and leaves alphanumeric senders ("VM-ALERTS") on their text.
+     */
     fun conversationId(channel: Channel, address: String): String =
-        channel.name + ":" + address.trim().lowercase()
+        channel.name + ":" + PhoneNumbers.key(address)
 
     /** Records an inbound message (SMS), creating the thread if needed. Arrives unread. */
     fun addIncoming(channel: Channel, address: String, body: String, timestamp: Long) =
@@ -64,7 +122,15 @@ object MessageStore {
             var added = 0
             for (item in items) {
                 val id = conversationId(item.channel, item.address)
-                val convo = map[id] ?: Conversation(id, item.address, item.channel, mutableListOf()).also { map[id] = it }
+                val existing = map[id]
+                // copy() shares the same messages list, so appending below still lands in the map.
+                val convo = when {
+                    existing == null ->
+                        Conversation(id, item.address, item.channel, mutableListOf()).also { map[id] = it }
+                    preferredAddress(existing.title, item.address) != existing.title ->
+                        existing.copy(title = item.address).also { map[id] = it }
+                    else -> existing
+                }
                 val isDuplicate = convo.messages.any {
                     it.body == item.body && it.timestamp == item.timestamp && it.incoming == item.incoming
                 }
@@ -235,7 +301,10 @@ object MessageStore {
                 }
                 if (isDuplicate) return msg.id
                 val msgs = (convo.messages + msg).toMutableList()
-                current.toMutableList().also { it[idx] = convo.copy(messages = msgs) }
+                // A thread first created from a bare number upgrades to the full international
+                // form the moment the carrier delivers one.
+                val title = preferredAddress(convo.title, address)
+                current.toMutableList().also { it[idx] = convo.copy(title = title, messages = msgs) }
             } else {
                 current + Conversation(id, address, channel, mutableListOf(msg))
             }
