@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +28,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.veil.messages.data.Channel
 import com.veil.messages.data.MessageStore
+import com.veil.messages.data.Pins
 import com.veil.messages.data.SecureStore
 import com.veil.messages.lock.LockState
 import com.veil.messages.sms.SmsImporter
@@ -84,7 +86,16 @@ private fun AppRoot(activity: FragmentActivity) {
     val conversations by MessageStore.conversations.collectAsState()
 
     val scope = rememberCoroutineScope()
-    var screen by remember { mutableStateOf<Screen>(Screen.List) }
+
+    // A real back stack, so the system back gesture walks back through the app instead of
+    // dropping the user out of it. The inbox is the root and is never popped.
+    val backStack = remember { mutableStateListOf<Screen>(Screen.List) }
+    val screen = backStack.last()
+    fun push(s: Screen) { backStack.add(s) }
+    fun pop() { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
+    /** Swaps the current screen for [s] — the one we came from stays the back target. */
+    fun replaceTop(s: Screen) { backStack[backStack.lastIndex] = s }
+
     var rekeying by remember { mutableStateOf(false) }
 
     var smsGranted by remember { mutableStateOf(hasSmsPerms(activity)) }
@@ -192,17 +203,22 @@ private fun AppRoot(activity: FragmentActivity) {
         }
     }
 
+    // Back from any pushed screen returns to the one beneath it; at the inbox the gesture
+    // falls through to the system, which is the only place leaving the app is intended.
+    BackHandler(enabled = backStack.size > 1) { pop() }
+
     Crossfade(targetState = screen, animationSpec = tween(280), label = "screen") { s ->
         when (s) {
             is Screen.List -> ConversationListScreen(
                 conversations = conversations,
-                onOpen = { screen = Screen.Chat(it) },
-                onCompose = { screen = Screen.NewMessage() },
-                onContacts = { screen = Screen.Contacts },
-                onSettings = { screen = Screen.Settings },
+                onOpen = { push(Screen.Chat(it)) },
+                onCompose = { push(Screen.NewMessage()) },
+                onContacts = { push(Screen.Contacts) },
+                onSettings = { push(Screen.Settings) },
                 onDelete = { MessageStore.deleteConversation(it) },
                 onMarkRead = { MessageStore.markRead(it) },
-                onMarkUnread = { MessageStore.markUnread(it) }
+                onMarkUnread = { MessageStore.markUnread(it) },
+                onTogglePin = { Pins.toggle(it) }
             )
             is Screen.Chat -> {
                 val convo = conversations.firstOrNull { it.id == s.id }
@@ -212,7 +228,7 @@ private fun AppRoot(activity: FragmentActivity) {
                 }
                 ChatScreen(
                     conversation = convo,
-                    onBack = { screen = Screen.List },
+                    onBack = { pop() },
                     onSend = { body ->
                         if (convo != null) {
                             if (convo.channel == Channel.SMS) SmsSender.send(activity, convo.title, body)
@@ -221,30 +237,31 @@ private fun AppRoot(activity: FragmentActivity) {
                     },
                     onDeleteConversation = {
                         MessageStore.deleteConversation(s.id)
-                        screen = Screen.List
+                        pop()
                     },
                     onDeleteMessage = { messageId ->
-                        // If this was the last message, the thread is gone — return to the list.
+                        // If this was the last message, the thread is gone — back out of it.
                         MessageStore.deleteMessage(s.id, messageId)
-                        if (MessageStore.conversation(s.id) == null) screen = Screen.List
+                        if (MessageStore.conversation(s.id) == null) pop()
                     }
                 )
             }
             is Screen.NewMessage -> NewMessageScreen(
-                onBack = { screen = Screen.List },
+                onBack = { pop() },
                 onSend = { addresses, body ->
                     addresses.forEach { SmsSender.send(activity, it, body) }
-                    // One recipient jumps straight into that thread; a broadcast to several
-                    // returns to the inbox where each new thread now lives.
-                    screen = if (addresses.size == 1)
-                        Screen.Chat(MessageStore.conversationId(Channel.SMS, addresses.first()))
-                    else Screen.List
+                    // One recipient jumps straight into that thread — replacing the composer,
+                    // so back returns to wherever the compose started. A broadcast to several
+                    // just closes the composer; each new thread is waiting in the inbox.
+                    if (addresses.size == 1)
+                        replaceTop(Screen.Chat(MessageStore.conversationId(Channel.SMS, addresses.first())))
+                    else pop()
                 },
                 initialNumber = s.address
             )
             is Screen.Contacts -> ContactsScreen(
-                onBack = { screen = Screen.List },
-                onMessage = { number -> screen = Screen.NewMessage(number) }
+                onBack = { pop() },
+                onMessage = { number -> push(Screen.NewMessage(number)) }
             )
             is Screen.Settings -> SettingsScreen(
                 isDefaultSmsApp = isDefaultSms,
@@ -255,9 +272,9 @@ private fun AppRoot(activity: FragmentActivity) {
                         Toast.makeText(activity, "Imported $n message(s)", Toast.LENGTH_SHORT).show()
                     }
                 },
-                onManageContacts = { screen = Screen.Contacts },
+                onManageContacts = { push(Screen.Contacts) },
                 onChangePin = { rekeying = true },
-                onBack = { screen = Screen.List }
+                onBack = { pop() }
             )
         }
     }

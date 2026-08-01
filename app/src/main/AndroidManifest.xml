@@ -74,6 +74,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- Handles the "Mark as read" button on a message notification.
+             Not exported: only our own PendingIntents (same package) trigger it. -->
+        <receiver
+            android:name=".sms.NotificationMarkReadReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.veil.messages.action.MARK_READ" />
+            </intent-filter>
+        </receiver>
+
         <!-- Incoming MMS (required to be eligible as the default SMS app). -->
         <receiver
             android:name=".sms.MmsReceiver"

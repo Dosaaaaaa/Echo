@@ -1,5 +1,6 @@
 package com.veil.messages.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -13,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,10 +25,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.veil.messages.data.ContactStore
 import com.veil.messages.data.Conversation
+import com.veil.messages.data.PhoneNumbers
+import com.veil.messages.data.Pins
 import com.veil.messages.ui.theme.AccentGradient
 import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.Divider
@@ -43,64 +50,108 @@ fun ConversationListScreen(
     onSettings: () -> Unit,
     onDelete: (String) -> Unit,
     onMarkRead: (String) -> Unit,
-    onMarkUnread: (String) -> Unit
+    onMarkUnread: (String) -> Unit,
+    onTogglePin: (String) -> Unit
 ) {
     var pendingDelete by remember { mutableStateOf<Conversation?>(null) }
     var actionsFor by remember { mutableStateOf<Conversation?>(null) }
+    var query by remember { mutableStateOf("") }
     val unreadTotal = conversations.sumOf { it.unreadCount }
+
+    val book by ContactStore.contacts.collectAsState()
+    val pinnedKeys by Pins.pinned.collectAsState()
+
+    // Search resolves each thread's saved name first, so typing "mom" finds her even though
+    // the thread itself is filed under a phone number. Message text is searched too.
+    val matches = remember(conversations, book, query) {
+        conversations.filter { matchesQuery(it, ContactStore.nameFor(it.title) ?: "", query) }
+    }
+    val pinned = remember(matches, pinnedKeys) { matches.filter { Pins.keyFor(it.title) in pinnedKeys } }
+    val others = remember(matches, pinnedKeys) { matches.filterNot { Pins.keyFor(it.title) in pinnedKeys } }
+
+    // Back closes an active search before it backs out of the inbox.
+    BackHandler(enabled = query.isNotEmpty()) { query = "" }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            // A quiet, living subtitle — gives the header a sense of state without
-            // shouting. Reads "premium dashboard" rather than "app".
-            AppHeader(
-                title = "Messages",
-                subtitle = if (unreadTotal > 0) "$unreadTotal unread" else "All caught up",
-                subtitleColor = if (unreadTotal > 0) iMessageBlue else SecondaryText,
-                actions = {
-                    IconButton(onClick = onContacts) {
-                        Icon(Icons.Filled.People, "Contacts", tint = iMessageBlue)
+            Column {
+                // A quiet, living subtitle — gives the header a sense of state without
+                // shouting. Reads "premium dashboard" rather than "app".
+                AppHeader(
+                    title = "Messages",
+                    subtitle = if (unreadTotal > 0) "$unreadTotal unread" else "All caught up",
+                    subtitleColor = if (unreadTotal > 0) iMessageBlue else SecondaryText,
+                    actions = {
+                        IconButton(onClick = onContacts) {
+                            Icon(Icons.Filled.People, "Contacts", tint = iMessageBlue)
+                        }
+                        IconButton(onClick = onCompose) {
+                            Icon(Icons.Filled.Edit, "New message", tint = iMessageBlue)
+                        }
+                        IconButton(onClick = onSettings) {
+                            Icon(Icons.Filled.Settings, "Settings", tint = iMessageBlue)
+                        }
                     }
-                    IconButton(onClick = onCompose) {
-                        Icon(Icons.Filled.Edit, "New message", tint = iMessageBlue)
-                    }
-                    IconButton(onClick = onSettings) {
-                        Icon(Icons.Filled.Settings, "Settings", tint = iMessageBlue)
-                    }
+                )
+                if (conversations.isNotEmpty()) {
+                    SearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = "Search name, number or message"
+                    )
                 }
-            )
+            }
         }
     ) { padding ->
-        if (conversations.isEmpty()) {
-            EmptyInbox(Modifier.padding(padding))
-        } else {
-            LazyColumn(
+        when {
+            conversations.isEmpty() -> EmptyInbox(Modifier.padding(padding))
+            matches.isEmpty() -> NoResults(Modifier.padding(padding), query)
+            else -> LazyColumn(
                 Modifier.padding(padding).fillMaxSize(),
-                contentPadding = PaddingValues(vertical = 4.dp)
+                // The "Pinned" label brings its own top breathing room when it's there.
+                contentPadding = PaddingValues(top = if (pinned.isEmpty()) 4.dp else 0.dp, bottom = 4.dp)
             ) {
-                items(conversations, key = { it.id }) { convo ->
-                    Column(Modifier.animateItem()) {
-                        ConversationRow(
-                            convo = convo,
-                            onClick = { onOpen(convo.id) },
-                            onLongClick = { actionsFor = convo }
+                // Favourites ride at the top, above the reverse-chronological inbox.
+                if (pinned.isNotEmpty()) {
+                    item(key = "pinned-label") { SectionLabel("Pinned") }
+                    items(pinned, key = { it.id }) { convo ->
+                        ConversationEntry(
+                            convo = convo, isPinned = true, onOpen = onOpen,
+                            onLongClick = { actionsFor = convo },
+                            modifier = Modifier.animateItem()
                         )
-                        HorizontalDivider(color = Divider, modifier = Modifier.padding(start = 92.dp))
                     }
+                    if (others.isNotEmpty()) item(key = "others-label") { SectionLabel("All messages") }
+                }
+                items(others, key = { it.id }) { convo ->
+                    ConversationEntry(
+                        convo = convo, isPinned = false, onOpen = onOpen,
+                        onLongClick = { actionsFor = convo },
+                        modifier = Modifier.animateItem()
+                    )
                 }
             }
         }
     }
 
-    // Long-press action sheet: toggle read/unread or delete.
+    // Long-press action sheet: pin, toggle read/unread or delete.
     actionsFor?.let { convo ->
         val name = rememberDisplayName(convo.title)
+        val isPinned = Pins.keyFor(convo.title) in pinnedKeys
         AlertDialog(
             onDismissRequest = { actionsFor = null },
             title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             text = {
                 Column {
+                    Text(
+                        if (isPinned) "Unpin from top" else "Pin to top",
+                        fontSize = 16.sp,
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable { onTogglePin(convo.title); actionsFor = null }
+                            .padding(vertical = 14.dp)
+                    )
+                    HorizontalDivider(color = Divider)
                     val readLabel = if (convo.hasUnread) "Mark as read" else "Mark as unread"
                     Text(
                         readLabel,
@@ -145,9 +196,48 @@ fun ConversationListScreen(
     }
 }
 
+/**
+ * Whether a thread should survive the current search. Matches the saved contact name, the
+ * raw address, the number's digits (so "555 1234" finds "+1 (555) 1234") or any message text.
+ */
+private fun matchesQuery(convo: Conversation, name: String, query: String): Boolean {
+    val q = query.trim()
+    if (q.isEmpty()) return true
+    if (name.contains(q, ignoreCase = true)) return true
+    if (convo.title.contains(q, ignoreCase = true)) return true
+    val digits = PhoneNumbers.digits(q)
+    if (digits.isNotEmpty() && PhoneNumbers.digits(convo.title).contains(digits)) return true
+    return convo.messages.any { it.body.contains(q, ignoreCase = true) }
+}
+
+/** One inbox row plus its hairline — shared by the pinned group and the rest of the list. */
+@Composable
+private fun ConversationEntry(
+    convo: Conversation,
+    isPinned: Boolean,
+    onOpen: (String) -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier) {
+        ConversationRow(
+            convo = convo,
+            isPinned = isPinned,
+            onClick = { onOpen(convo.id) },
+            onLongClick = onLongClick
+        )
+        HorizontalDivider(color = Divider, modifier = Modifier.padding(start = 92.dp))
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ConversationRow(convo: Conversation, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun ConversationRow(
+    convo: Conversation,
+    isPinned: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
     val name = rememberDisplayName(convo.title)
     val unread = convo.hasUnread
 
@@ -193,13 +283,23 @@ private fun ConversationRow(convo: Conversation, onClick: () -> Unit, onLongClic
             )
         }
         Spacer(Modifier.width(10.dp))
-        // Trailing meta: timestamp, and for unread threads a soft count badge.
+        // Trailing meta: a pin glyph for favourites, the timestamp, and for unread
+        // threads a soft count badge.
         Column(horizontalAlignment = Alignment.End) {
-            Text(
-                Format.stamp(convo.lastTimestamp), fontSize = 12.sp,
-                color = if (unread) iMessageBlue else SecondaryText,
-                fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isPinned) {
+                    Icon(
+                        Icons.Filled.PushPin, "Pinned",
+                        tint = SecondaryText, modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    Format.stamp(convo.lastTimestamp), fontSize = 12.sp,
+                    color = if (unread) iMessageBlue else SecondaryText,
+                    fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal
+                )
+            }
             if (unread) {
                 Spacer(Modifier.height(6.dp))
                 UnreadBadge(convo.unreadCount)
@@ -238,6 +338,25 @@ private fun Avatar(title: String) {
         Text(
             title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
             color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+/** Shown when a search matches nothing — never a blank screen with no explanation. */
+@Composable
+private fun NoResults(modifier: Modifier, query: String) {
+    Column(
+        modifier.fillMaxSize().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(Icons.Filled.SearchOff, null, tint = SecondaryText.copy(alpha = 0.4f), modifier = Modifier.size(64.dp))
+        Spacer(Modifier.height(16.dp))
+        Text("No matches", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Nothing here matches \"${query.trim()}\".",
+            fontSize = 14.sp, color = SecondaryText, textAlign = TextAlign.Center
         )
     }
 }

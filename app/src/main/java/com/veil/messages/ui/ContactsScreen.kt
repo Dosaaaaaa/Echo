@@ -2,6 +2,7 @@ package com.veil.messages.ui
 
 import android.Manifest
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -14,9 +15,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAddAlt
 import androidx.compose.material.icons.filled.PersonOutline
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,7 +39,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.veil.messages.data.Contact
 import com.veil.messages.data.ContactStore
+import com.veil.messages.data.PhoneNumbers
+import com.veil.messages.data.Pins
 import com.veil.messages.lock.LockState
+import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.Divider
 import com.veil.messages.ui.theme.SecondaryText
 import com.veil.messages.ui.theme.avatarGradient
@@ -52,10 +61,19 @@ fun ContactsScreen(
     onMessage: (number: String) -> Unit
 ) {
     val contacts by ContactStore.contacts.collectAsState()
+    val pinnedKeys by Pins.pinned.collectAsState()
     var editing by remember { mutableStateOf<Contact?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    val matches = remember(contacts, query) { contacts.filter { matchesQuery(it, query) } }
+    val pinned = remember(matches, pinnedKeys) { matches.filter { Pins.keyFor(it.number) in pinnedKeys } }
+    val others = remember(matches, pinnedKeys) { matches.filterNot { Pins.keyFor(it.number) in pinnedKeys } }
+
+    // Back closes an active search before it leaves the address book.
+    BackHandler(enabled = query.isNotEmpty()) { query = "" }
 
     // In-app bulk importer. We read the system address book *ourselves* and show an
     // in-app multi-select (with select-all) instead of the system one-at-a-time picker —
@@ -97,27 +115,36 @@ fun ContactsScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            AppHeader(
-                title = "Contacts",
-                subtitle = if (contacts.isEmpty()) null else "${contacts.size} saved",
-                onBack = onBack,
-                actions = {
-                    if (loadingImport) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            strokeWidth = 2.dp, color = iMessageBlue
-                        )
-                        Spacer(Modifier.width(12.dp))
-                    } else {
-                        IconButton(onClick = { importFromPhone() }) {
-                            Icon(Icons.Filled.PersonAddAlt, "Import from phone contacts", tint = iMessageBlue)
+            Column {
+                AppHeader(
+                    title = "Contacts",
+                    subtitle = if (contacts.isEmpty()) null else "${contacts.size} saved",
+                    onBack = onBack,
+                    actions = {
+                        if (loadingImport) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.dp, color = iMessageBlue
+                            )
+                            Spacer(Modifier.width(12.dp))
+                        } else {
+                            IconButton(onClick = { importFromPhone() }) {
+                                Icon(Icons.Filled.PersonAddAlt, "Import from phone contacts", tint = iMessageBlue)
+                            }
+                        }
+                        IconButton(onClick = { creating = true }) {
+                            Icon(Icons.Filled.Add, "Add contact", tint = iMessageBlue)
                         }
                     }
-                    IconButton(onClick = { creating = true }) {
-                        Icon(Icons.Filled.Add, "Add contact", tint = iMessageBlue)
-                    }
+                )
+                if (contacts.isNotEmpty()) {
+                    SearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = "Search name or number"
+                    )
                 }
-            )
+            }
         }
     ) { padding ->
         if (contacts.isEmpty()) {
@@ -128,18 +155,24 @@ fun ContactsScreen(
             )
         } else {
             LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-                item {
+                item(key = "privacy") {
                     PrivacyNote()
                     HorizontalDivider(color = Divider)
                 }
-                items(contacts, key = { it.id }) { c ->
-                    ContactRow(
-                        contact = c,
-                        onMessage = { onMessage(c.number) },
-                        onEdit = { editing = c },
-                        onDelete = { ContactStore.delete(c.id) }
-                    )
-                    HorizontalDivider(color = Divider, modifier = Modifier.padding(start = 80.dp))
+                if (matches.isEmpty()) {
+                    item(key = "no-matches") { NoContactMatches(query) }
+                } else {
+                    // Favourites first, then the rest of the book in alphabetical order.
+                    if (pinned.isNotEmpty()) {
+                        item(key = "pinned-label") { SectionLabel("Favourites") }
+                        items(pinned, key = { it.id }) { c ->
+                            ContactEntry(c, isPinned = true, onMessage = onMessage, onEdit = { editing = c })
+                        }
+                        if (others.isNotEmpty()) item(key = "all-label") { SectionLabel("All contacts") }
+                    }
+                    items(others, key = { it.id }) { c ->
+                        ContactEntry(c, isPinned = false, onMessage = onMessage, onEdit = { editing = c })
+                    }
                 }
             }
         }
@@ -267,15 +300,47 @@ private fun PrivacyNote() {
     }
 }
 
+/** Whether a contact survives the current search — by name, or by the digits of their number. */
+private fun matchesQuery(contact: Contact, query: String): Boolean {
+    val q = query.trim()
+    if (q.isEmpty()) return true
+    if (contact.name.contains(q, ignoreCase = true)) return true
+    if (contact.number.contains(q, ignoreCase = true)) return true
+    val digits = PhoneNumbers.digits(q)
+    return digits.isNotEmpty() && PhoneNumbers.digits(contact.number).contains(digits)
+}
+
+/** One contact row plus its hairline — shared by the favourites group and the rest of the book. */
+@Composable
+private fun ContactEntry(
+    contact: Contact,
+    isPinned: Boolean,
+    onMessage: (String) -> Unit,
+    onEdit: () -> Unit
+) {
+    ContactRow(
+        contact = contact,
+        isPinned = isPinned,
+        onMessage = { onMessage(contact.number) },
+        onTogglePin = { Pins.toggle(contact.number) },
+        onEdit = onEdit,
+        onDelete = { ContactStore.delete(contact.id) }
+    )
+    HorizontalDivider(color = Divider, modifier = Modifier.padding(start = 80.dp))
+}
+
 @Composable
 private fun ContactRow(
     contact: Contact,
+    isPinned: Boolean,
     onMessage: () -> Unit,
+    onTogglePin: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clickable { onMessage() }.padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clickable { onMessage() }.padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         val display = contact.name.ifBlank { contact.number }
@@ -300,10 +365,50 @@ private fun ContactRow(
             )
             Text(contact.number, fontSize = 14.sp, color = SecondaryText, maxLines = 1)
         }
-        TextButton(onClick = onEdit) { Text("Edit") }
-        IconButton(onClick = onDelete) {
-            Icon(Icons.Filled.Delete, "Delete", tint = SecondaryText)
+        // Pin is the one-tap action; edit and delete live behind the overflow so the row
+        // stays legible on narrow screens.
+        IconButton(onClick = onTogglePin) {
+            Icon(
+                if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                if (isPinned) "Unpin from top" else "Pin to top",
+                tint = if (isPinned) iMessageBlue else SecondaryText
+            )
         }
+        Box {
+            IconButton(onClick = { menuOpen = true }) {
+                Icon(Icons.Filled.MoreVert, "More", tint = SecondaryText)
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text("Edit") },
+                    leadingIcon = { Icon(Icons.Filled.Edit, null) },
+                    onClick = { menuOpen = false; onEdit() }
+                )
+                DropdownMenuItem(
+                    text = { Text("Delete", color = DangerRed) },
+                    leadingIcon = { Icon(Icons.Filled.Delete, null, tint = DangerRed) },
+                    onClick = { menuOpen = false; onDelete() }
+                )
+            }
+        }
+    }
+}
+
+/** Shown when a contact search matches nothing. */
+@Composable
+private fun NoContactMatches(query: String) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(Icons.Filled.SearchOff, null, tint = SecondaryText.copy(alpha = 0.4f), modifier = Modifier.size(56.dp))
+        Spacer(Modifier.height(14.dp))
+        Text("No contacts match", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Nothing in your address book matches \"${query.trim()}\".",
+            fontSize = 14.sp, color = SecondaryText, textAlign = TextAlign.Center
+        )
     }
 }
 

@@ -20,11 +20,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -107,6 +113,64 @@ private fun HeaderTitle(
             )
         }
     }
+}
+
+/**
+ * The shared search field — a single rounded pill that sits just under the large title on
+ * the inbox and the address book, so "find a person" is the same gesture wherever you are.
+ * A clear button appears once there is something to clear.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+            .clip(RoundedCornerShape(14.dp)),
+        placeholder = { Text(placeholder, color = SecondaryText, fontSize = 15.sp) },
+        singleLine = true,
+        textStyle = LocalTextStyle.current.copy(fontSize = 15.sp),
+        leadingIcon = {
+            Icon(Icons.Filled.Search, null, tint = SecondaryText, modifier = Modifier.size(20.dp))
+        },
+        trailingIcon = {
+            if (value.isNotEmpty()) {
+                IconButton(onClick = { onValueChange("") }) {
+                    Icon(Icons.Filled.Close, "Clear search", tint = SecondaryText, modifier = Modifier.size(18.dp))
+                }
+            }
+        },
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent
+        )
+    )
+}
+
+/**
+ * The quiet uppercase label that separates a list into groups — "Pinned" above the
+ * favourites, "All messages" below them.
+ */
+@Composable
+fun SectionLabel(text: String) {
+    Text(
+        text.uppercase(),
+        fontSize = 11.sp,
+        letterSpacing = 0.7.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = SecondaryText,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp)
+    )
 }
 
 /**

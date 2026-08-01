@@ -171,6 +171,20 @@ object MessageStore {
     }
 
     /**
+     * Marks the thread for [address] as read. Used by the notification's "Mark as read"
+     * action, where the sender's number is all we have. Falls back to a normalised number
+     * match in case the stored thread was created from a differently-formatted address.
+     */
+    fun markReadForAddress(channel: Channel, address: String): Boolean {
+        val exact = conversationId(channel, address)
+        if (conversation(exact) != null) return markRead(exact)
+        val match = _conversations.value.firstOrNull {
+            it.channel == channel && PhoneNumbers.matches(it.title, address)
+        } ?: return false
+        return markRead(match.id)
+    }
+
+    /**
      * Marks a thread as unread by un-reading its most recent incoming message, so the
      * blue dot reappears. No-op if the thread has no incoming messages. Returns true if changed.
      */

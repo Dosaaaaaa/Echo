@@ -101,21 +101,9 @@ object ContactStore {
     /** Returns the saved name for [number], matching across formatting differences, or null. */
     fun nameFor(number: String): String? {
         if (number.isBlank()) return null
-        val target = normalize(number)
-        if (target.isEmpty()) return null
-        return _contacts.value.firstOrNull { numbersMatch(normalize(it.number), target) }
+        return _contacts.value.firstOrNull { PhoneNumbers.matches(it.number, number) }
             ?.name?.takeIf { it.isNotBlank() }
     }
 
-    /** Digits only, so "+1 (555) 123-4567" and "5551234567" compare equal. */
-    private fun normalize(number: String): String = number.filter { it.isDigit() }
-
-    /** Match on full equality or a shared 7+ digit suffix (handles country-code differences). */
-    private fun numbersMatch(a: String, b: String): Boolean {
-        if (a.isEmpty() || b.isEmpty()) return false
-        if (a == b) return true
-        val min = minOf(a.length, b.length)
-        if (min < 7) return false
-        return a.takeLast(min) == b.takeLast(min)
-    }
+    private fun normalize(number: String): String = PhoneNumbers.digits(number)
 }

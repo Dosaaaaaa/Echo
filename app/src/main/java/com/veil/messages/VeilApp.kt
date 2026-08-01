@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.veil.messages.data.ContactStore
 import com.veil.messages.data.MessageStore
+import com.veil.messages.data.Pins
 import com.veil.messages.data.QuickReplies
 import com.veil.messages.data.SecureStore
 import com.veil.messages.lock.LockState
@@ -19,6 +20,7 @@ class VeilApp : Application() {
         MessageStore.load()
         QuickReplies.refresh()
         ContactStore.refresh()
+        Pins.refresh()
         LockState.refreshSecurity()
         Notifications.ensureChannel(this)
 

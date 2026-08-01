@@ -14,6 +14,7 @@ import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.veil.messages.R
 import com.veil.messages.data.QuickReplies
+import com.veil.messages.sms.NotificationMarkReadReceiver
 import com.veil.messages.sms.NotificationReplyReceiver
 
 /** Posts a heads-up notification when a new text arrives. Fully local. */
@@ -25,6 +26,7 @@ object Notifications {
     private const val ACCENT_COLOR = 0xFF0A84FF.toInt()
 
     const val ACTION_REPLY = "com.veil.messages.action.REPLY"
+    const val ACTION_MARK_READ = "com.veil.messages.action.MARK_READ"
     const val KEY_REPLY_TEXT = "key_reply_text"
     const val EXTRA_ADDRESS = "extra_address"
     const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
@@ -48,7 +50,8 @@ object Notifications {
     /**
      * Shows an incoming text. [address] is the raw phone number used to reply; [sender] is
      * the display name (or the number) shown to the user. The notification carries an inline
-     * direct-reply field plus up to two tap-to-send canned-reply buttons.
+     * direct-reply field, a "Mark as read" button that clears the thread without opening the
+     * app, and a tap-to-send canned reply.
      */
     fun notifyMessage(context: Context, address: String, sender: String, body: String) {
         if (!canPost(context)) return
@@ -84,9 +87,11 @@ object Notifications {
             .setAutoCancel(true)
             .setContentIntent(contentPending)
             .addAction(replyAction(context, address, notifId))
+            .addAction(markReadAction(context, address, notifId))
 
-        // Up to two canned quick-replies as one-tap action buttons.
-        QuickReplies.current().take(2).forEachIndexed { i, text ->
+        // The shade only surfaces three action buttons, and Reply + Mark as read take two —
+        // so a single canned quick-reply rides along as the third.
+        QuickReplies.current().take(1).forEachIndexed { i, text ->
             builder.addAction(cannedAction(context, address, notifId, text, i))
         }
 
@@ -136,6 +141,28 @@ object Notifications {
             replyIntent(context, address, notifId, requestCode = notifId)
         ).addRemoteInput(remoteInput)
             .setAllowGeneratedReplies(false)
+            .build()
+    }
+
+    /**
+     * Clears the thread's unread state straight from the shade — no app launch, no unlock.
+     * Immutable (nothing is injected into it) and flagged as a background action so the
+     * system doesn't expect a UI, which is what lets it run with the app closed.
+     */
+    private fun markReadAction(context: Context, address: String, notifId: Int): NotificationCompat.Action {
+        val intent = Intent(context, NotificationMarkReadReceiver::class.java).apply {
+            action = ACTION_MARK_READ
+            setPackage(context.packageName)
+            putExtra(EXTRA_ADDRESS, address)
+            putExtra(EXTRA_NOTIFICATION_ID, notifId)
+        }
+        val pending = PendingIntent.getBroadcast(
+            context, notifId, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Action.Builder(R.drawable.ic_notification, "Mark as read", pending)
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+            .setShowsUserInterface(false)
             .build()
     }
 

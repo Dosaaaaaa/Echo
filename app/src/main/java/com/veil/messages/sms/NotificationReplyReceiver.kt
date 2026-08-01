@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.RemoteInput
+import com.veil.messages.data.Channel
 import com.veil.messages.data.MessageStore
 import com.veil.messages.data.QuickReplies
 import com.veil.messages.data.SecureStore
@@ -35,6 +36,9 @@ class NotificationReplyReceiver : BroadcastReceiver() {
         QuickReplies.refresh()
 
         SmsSender.send(context, address, text)
+
+        // Answering a text means you've seen it — don't leave the thread badged as unread.
+        MessageStore.markReadForAddress(Channel.SMS, address)
 
         val sender = Contacts.nameFor(context, address)
         Notifications.showReplied(context, notifId, sender, text)
