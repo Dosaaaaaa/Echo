@@ -1,5 +1,43 @@
 # Echo — Release Notes
 
+## v1.12-echo — 2026-08-15
+
+Everything in this release is about getting text *out* of a thread — codes, links and whole
+messages — plus never losing a half-written reply.
+
+### New
+
+- **Copy any message.** Long-press a bubble for a message sheet: **Copy message**, copy a code
+  or link out of it, start a selection, or delete. **Double-tap a bubble** copies the whole
+  message on the spot.
+
+- **Codes, links and numbers are picked out for you.** Any unbroken run of **4+ digits** (one-time
+  codes, order and account numbers, phone numbers — spaced or punctuated), any **link** and any
+  **email address** is underlined inside the bubble. Dates are left alone: "15-08-26" carries six
+  digits but no four-digit run, so it is never offered as a code. **Double-tap one to copy just that run**, not the
+  whole message. Each one also gets its own row in the long-press sheet.
+
+- **Select several messages at once.** Long-press → **Select messages** (or the ⋮ menu) puts the
+  thread in selection mode: tap to add or remove bubbles, then **copy them all in one go** — or
+  delete them together. Back or ✕ leaves the selection.
+
+- **Drafts, per conversation.** Text typed but not sent is kept for that thread and is waiting in
+  the composer when you come back. The inbox shows it as a blue **"Draft:"** preview on the row.
+  Drafts are stored **encrypted like everything else** — a half-written message is as private as
+  a sent one — and are dropped when the message is sent or the thread is deleted.
+
+- **Slide the thread to see every timestamp.** Drag the conversation sideways — either direction —
+  and each message's own time slides in from the gutter, Instagram-style, then settles back when
+  you let go. No more counting bubbles up from the one stamp at the end of a run.
+
+### Privacy
+
+- Clipboard copies are flagged **sensitive**, so Android 13+ shows no preview of the copied text
+  in its clipboard toast. Echo confirms the copy itself instead.
+- No INTERNET permission, no Google services, no analytics, no cloud, no accounts.
+
+---
+
 ## v1.11-echo — 2026-07-01
 
 Polish pass on composing and on how the app presents itself — the compose flow, the inbox header, and incoming-message notifications all got a considered rework.

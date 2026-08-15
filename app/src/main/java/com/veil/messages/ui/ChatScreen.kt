@@ -1,9 +1,12 @@
 package com.veil.messages.ui
 
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,9 +16,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
@@ -24,11 +29,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.veil.messages.data.Conversation
@@ -41,6 +57,17 @@ import com.veil.messages.ui.theme.Divider
 import com.veil.messages.ui.theme.SecondaryText
 import com.veil.messages.ui.theme.avatarGradient
 import com.veil.messages.ui.theme.iMessageBlue
+import com.veil.messages.util.Clip
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** How far the thread slides aside to show each message's own timestamp. */
+private val RevealWidth = 76.dp
+
+/** Padding inside a bubble — needed as a number to map a tap onto the laid-out text. */
+private val BubblePadH = 14.dp
+private val BubblePadV = 9.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,63 +76,153 @@ fun ChatScreen(
     onBack: () -> Unit,
     onSend: (String) -> Unit,
     onDeleteConversation: () -> Unit,
-    onDeleteMessage: (String) -> Unit
+    onDeleteMessage: (String) -> Unit,
+    initialDraft: String = "",
+    onDraftChange: (String) -> Unit = {}
 ) {
     val messages = conversation?.messages?.sortedBy { it.timestamp } ?: emptyList()
     val listState = rememberLazyListState()
-    var draft by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val snackbar = remember { SnackbarHostState() }
+
+    var draft by remember(conversation?.id) { mutableStateOf(initialDraft) }
     val title = conversation?.title?.let { rememberDisplayName(it) } ?: ""
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDeleteChat by remember { mutableStateOf(false) }
-    var pendingMessage by remember { mutableStateOf<Message?>(null) }
+    var actionsFor by remember { mutableStateOf<Message?>(null) }
+    var pendingDelete by remember { mutableStateOf<Set<String>?>(null) }
+    var selection by remember { mutableStateOf(emptySet<String>()) }
+    val selecting = selection.isNotEmpty()
+
+    // Dragging the thread right-to-left uncovers every message's timestamp in the gutter that
+    // opens on the right; it springs back on release. Held as plain state the drag writes
+    // straight into, with the release animation as a cancellable job, so a fast drag never
+    // queues behind an animation.
+    val maxRevealPx = with(LocalDensity.current) { RevealWidth.toPx() }
+    var reveal by remember { mutableFloatStateOf(0f) }
+    var settle by remember { mutableStateOf<Job?>(null) }
+    fun settleBack() {
+        settle = scope.launch { animate(reveal, 0f, animationSpec = spring()) { value, _ -> reveal = value } }
+    }
+
+    fun copy(text: String, label: String, confirmation: String) {
+        Clip.copy(context, label, text)
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(confirmation, duration = SnackbarDuration.Short)
+        }
+    }
+
+    fun toggleSelected(msg: Message) {
+        selection = if (msg.id in selection) selection - msg.id else selection + msg.id
+    }
+
+    // The draft outlives the screen, but an encrypted write per keystroke doesn't earn its
+    // keep — save once typing pauses, and again on the way out so leaving straight after a
+    // keystroke still keeps the text.
+    val latestDraft by rememberUpdatedState(draft)
+    val saveDraft by rememberUpdatedState(onDraftChange)
+    LaunchedEffect(draft) {
+        delay(400)
+        saveDraft(draft)
+    }
+    DisposableEffect(Unit) {
+        onDispose { saveDraft(latestDraft) }
+    }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
     }
 
+    // Back leaves the selection before it leaves the thread.
+    BackHandler(enabled = selecting) { selection = emptySet() }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             Column(Modifier.statusBarsPadding()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = iMessageBlue)
-                    }
-                    if (conversation != null) {
-                        // A small avatar anchors the thread and echoes the inbox row.
-                        Box(
-                            Modifier.size(36.dp).clip(CircleShape).background(avatarGradient(title)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
-                                color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold
-                            )
+                if (selecting) {
+                    // Selection takes the header over entirely, the way a picker should.
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { selection = emptySet() }) {
+                            Icon(Icons.Filled.Close, "Cancel selection", tint = iMessageBlue)
                         }
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                        conversation?.channel?.let {
-                            Text(Format.channelLabel(it), fontSize = 12.sp, color = SecondaryText)
-                        }
-                    }
-                    if (conversation != null) {
-                        Box {
-                            IconButton(onClick = { menuOpen = true }) {
-                                Icon(Icons.Filled.MoreVert, "More", tint = iMessageBlue)
-                            }
-                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("Delete conversation", color = DangerRed) },
-                                    leadingIcon = {
-                                        Icon(Icons.Filled.Delete, null, tint = DangerRed)
-                                    },
-                                    onClick = { menuOpen = false; confirmDeleteChat = true }
+                        Text(
+                            "${selection.size} selected",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = {
+                            val picked = messages.filter { it.id in selection }
+                            if (picked.isNotEmpty()) {
+                                copy(
+                                    picked.joinToString("\n") { it.body },
+                                    "Messages",
+                                    if (picked.size == 1) "Message copied" else "${picked.size} messages copied"
                                 )
+                            }
+                            selection = emptySet()
+                        }) {
+                            Icon(Icons.Filled.ContentCopy, "Copy selected", tint = iMessageBlue)
+                        }
+                        IconButton(onClick = { pendingDelete = selection }) {
+                            Icon(Icons.Filled.Delete, "Delete selected", tint = DangerRed)
+                        }
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = iMessageBlue)
+                        }
+                        if (conversation != null) {
+                            // A small avatar anchors the thread and echoes the inbox row.
+                            Box(
+                                Modifier.size(36.dp).clip(CircleShape).background(avatarGradient(title)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
+                                    color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                            conversation?.channel?.let {
+                                Text(Format.channelLabel(it), fontSize = 12.sp, color = SecondaryText)
+                            }
+                        }
+                        if (conversation != null) {
+                            Box {
+                                IconButton(onClick = { menuOpen = true }) {
+                                    Icon(Icons.Filled.MoreVert, "More", tint = iMessageBlue)
+                                }
+                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("Select messages") },
+                                        leadingIcon = { Icon(Icons.Filled.ContentCopy, null, tint = iMessageBlue) },
+                                        onClick = {
+                                            menuOpen = false
+                                            messages.lastOrNull()?.let { selection = setOf(it.id) }
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Delete conversation", color = DangerRed) },
+                                        leadingIcon = {
+                                            Icon(Icons.Filled.Delete, null, tint = DangerRed)
+                                        },
+                                        onClick = { menuOpen = false; confirmDeleteChat = true }
+                                    )
+                                }
                             }
                         }
                     }
@@ -156,30 +273,60 @@ fun ChatScreen(
                         Spacer(Modifier.width(8.dp))
                         GradientSendButton(
                             enabled = draft.isNotBlank(),
-                            onSend = { onSend(draft.trim()); draft = "" }
+                            onSend = {
+                                val body = draft.trim()
+                                draft = ""
+                                saveDraft("")
+                                onSend(body)
+                            }
                         )
                     }
                 }
             }
         }
     ) { padding ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(vertical = 10.dp)
+        Box(
+            Modifier.padding(padding).fillMaxSize()
+                .pointerInput(maxRevealPx) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { settle?.cancel() },
+                        onDragEnd = { settleBack() },
+                        onDragCancel = { settleBack() }
+                    ) { change, dragAmount ->
+                        change.consume()
+                        // Clamped to the left: pulling right only ever closes a reveal that
+                        // is already open, it never opens one on the other side.
+                        reveal = (reveal + dragAmount).coerceIn(-maxRevealPx, 0f)
+                    }
+                }
         ) {
-            itemsIndexed(messages, key = { _, m -> m.id }) { i, msg ->
-                val prev = messages.getOrNull(i - 1)
-                val next = messages.getOrNull(i + 1)
-                val firstOfGroup = prev == null || prev.incoming != msg.incoming
-                val lastOfGroup = next == null || next.incoming != msg.incoming
-                MessageBubble(
-                    msg = msg,
-                    firstOfGroup = firstOfGroup,
-                    lastOfGroup = lastOfGroup,
-                    onLongClick = { pendingMessage = msg },
-                    modifier = Modifier.animateItem()
-                )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(vertical = 10.dp)
+            ) {
+                itemsIndexed(messages, key = { _, m -> m.id }) { i, msg ->
+                    val prev = messages.getOrNull(i - 1)
+                    val next = messages.getOrNull(i + 1)
+                    val firstOfGroup = prev == null || prev.incoming != msg.incoming
+                    val lastOfGroup = next == null || next.incoming != msg.incoming
+                    MessageBubble(
+                        msg = msg,
+                        firstOfGroup = firstOfGroup,
+                        lastOfGroup = lastOfGroup,
+                        selected = msg.id in selection,
+                        selectionActive = selecting,
+                        revealPx = { reveal },
+                        maxRevealPx = maxRevealPx,
+                        onTap = { if (selecting) toggleSelected(msg) },
+                        onLongPress = { if (selecting) toggleSelected(msg) else actionsFor = msg },
+                        onCopyToken = { token ->
+                            copy(token.text, token.label, "${token.label} copied")
+                        },
+                        onCopyBody = { copy(msg.body, "Message", "Message copied") },
+                        modifier = Modifier.animateItem()
+                    )
+                }
             }
         }
     }
@@ -198,28 +345,100 @@ fun ChatScreen(
         )
     }
 
-    pendingMessage?.let { msg ->
+    // Long-press action sheet: copy the message, copy just a code or link out of it,
+    // start a multi-message selection, or delete.
+    actionsFor?.let { msg ->
+        val tokens = remember(msg.body) { Linkify.tokens(msg.body) }
         AlertDialog(
-            onDismissRequest = { pendingMessage = null },
-            title = { Text("Delete message?") },
-            text = { Text("This permanently removes this message from this device.") },
+            onDismissRequest = { actionsFor = null },
+            title = {
+                Text(
+                    "Message · " + Format.stamp(msg.timestamp),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    SheetItem("Copy message") {
+                        copy(msg.body, "Message", "Message copied")
+                        actionsFor = null
+                    }
+                    // Distinct codes, links and numbers get their own row, so the copy is
+                    // reachable without the double-tap for anyone who hasn't found it.
+                    tokens.distinctBy { it.text }.take(3).forEach { token ->
+                        HorizontalDivider(color = Divider)
+                        SheetItem("Copy ${token.label.lowercase()} · ${token.text.take(28)}") {
+                            copy(token.text, token.label, "${token.label} copied")
+                            actionsFor = null
+                        }
+                    }
+                    HorizontalDivider(color = Divider)
+                    SheetItem("Select messages") {
+                        selection = setOf(msg.id)
+                        actionsFor = null
+                    }
+                    HorizontalDivider(color = Divider)
+                    SheetItem("Delete message", DangerRed) {
+                        pendingDelete = setOf(msg.id)
+                        actionsFor = null
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { actionsFor = null }) { Text("Cancel") } }
+        )
+    }
+
+    pendingDelete?.let { ids ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(if (ids.size == 1) "Delete message?" else "Delete ${ids.size} messages?") },
+            text = {
+                Text(
+                    if (ids.size == 1) "This permanently removes this message from this device."
+                    else "This permanently removes these ${ids.size} messages from this device."
+                )
+            },
             confirmButton = {
-                TextButton(onClick = { onDeleteMessage(msg.id); pendingMessage = null }) {
+                TextButton(onClick = {
+                    ids.forEach(onDeleteMessage)
+                    pendingDelete = null
+                    selection = emptySet()
+                }) {
                     Text("Delete", color = DangerRed)
                 }
             },
-            dismissButton = { TextButton(onClick = { pendingMessage = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
         )
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/** One tappable row of the long-press sheet, matching the inbox's action sheet. */
+@Composable
+private fun SheetItem(text: String, color: Color = Color.Unspecified, onClick: () -> Unit) {
+    Text(
+        text,
+        fontSize = 16.sp,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp)
+    )
+}
+
 @Composable
 private fun MessageBubble(
     msg: Message,
     firstOfGroup: Boolean,
     lastOfGroup: Boolean,
-    onLongClick: () -> Unit,
+    selected: Boolean,
+    selectionActive: Boolean,
+    revealPx: () -> Float,
+    maxRevealPx: Float,
+    onTap: () -> Unit,
+    onLongPress: () -> Unit,
+    onCopyToken: (TextToken) -> Unit,
+    onCopyBody: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isOut = !msg.incoming
@@ -237,37 +456,142 @@ private fun MessageBubble(
         bottomEnd = if (isOut && lastOfGroup) tail else r
     )
 
-    Column(
+    // Codes, links and numbers are underlined so it's visible there's something to grab,
+    // and hit-tested against the laid-out text so a double tap copies only that run.
+    val tokens = remember(msg.body) { Linkify.tokens(msg.body) }
+    val linkColor = if (isOut) Color.White else iMessageBlue
+    val body = remember(msg.body, tokens, linkColor) { highlight(msg.body, tokens, linkColor) }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+
+    Box(
         modifier.fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = if (firstOfGroup) 10.dp else 2.dp),
-        horizontalAlignment = if (isOut) Alignment.End else Alignment.Start
+            .background(if (selected) iMessageBlue.copy(alpha = 0.12f) else Color.Transparent)
     ) {
-        Box(
-            Modifier.widthIn(max = 300.dp)
-                .shadow(elevation = 1.dp, shape = shape, clip = false)
-                .clip(shape)
-                .background(background)
-                .combinedClickable(onClick = {}, onLongClick = onLongClick)
-                .padding(horizontal = 14.dp, vertical = 9.dp)
+        Column(
+            Modifier.fillMaxWidth()
+                .graphicsLayer { translationX = revealPx() }
+                .padding(start = 12.dp, end = 12.dp, top = if (firstOfGroup) 10.dp else 2.dp),
+            horizontalAlignment = if (isOut) Alignment.End else Alignment.Start
         ) {
-            Text(msg.body, fontSize = 16.sp, color = textColor)
-        }
-        // Time + delivery state only on the trailing bubble of a group, to avoid clutter.
-        if (lastOfGroup) {
-            val statusLabel = when {
-                !isOut -> ""
-                msg.status == MsgStatus.SENDING -> " · Sending…"
-                msg.status == MsgStatus.SENT -> " · Sent"
-                msg.status == MsgStatus.DELIVERED -> " · Delivered"
-                msg.status == MsgStatus.FAILED -> " · Failed"
-                else -> ""
+            Box(
+                Modifier.widthIn(max = 300.dp)
+                    .shadow(elevation = 1.dp, shape = shape, clip = false)
+                    .clip(shape)
+                    .background(background)
+                    .pointerInput(tokens, selectionActive) {
+                        detectTapGestures(
+                            onTap = { onTap() },
+                            onLongPress = { onLongPress() },
+                            // Left out while selecting, so a tap that toggles a message
+                            // isn't held back waiting to see if a second one follows.
+                            onDoubleTap = if (selectionActive) null else { position ->
+                                val token = tokenAt(
+                                    layout, position, tokens,
+                                    BubblePadH.toPx(), BubblePadV.toPx()
+                                )
+                                if (token != null) onCopyToken(token) else onCopyBody()
+                            }
+                        )
+                    }
+                    .padding(horizontal = BubblePadH, vertical = BubblePadV)
+            ) {
+                Text(
+                    body,
+                    fontSize = 16.sp,
+                    color = textColor,
+                    onTextLayout = { layout = it }
+                )
             }
-            Text(
-                Format.fullTime(msg.timestamp) + statusLabel,
-                fontSize = 11.sp,
-                color = if (msg.status == MsgStatus.FAILED) DangerRed else SecondaryText,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+            // Time + delivery state only on the trailing bubble of a group, to avoid clutter.
+            if (lastOfGroup) {
+                val statusLabel = when {
+                    !isOut -> ""
+                    msg.status == MsgStatus.SENDING -> " · Sending…"
+                    msg.status == MsgStatus.SENT -> " · Sent"
+                    msg.status == MsgStatus.DELIVERED -> " · Delivered"
+                    msg.status == MsgStatus.FAILED -> " · Failed"
+                    else -> ""
+                }
+                Text(
+                    Format.fullTime(msg.timestamp) + statusLabel,
+                    fontSize = 11.sp,
+                    color = if (msg.status == MsgStatus.FAILED) DangerRed else SecondaryText,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                )
+            }
+        }
+        TimeGutter(msg.timestamp, revealPx, maxRevealPx)
+    }
+}
+
+/**
+ * The timestamp parked just off the right edge of the thread. Dragging the conversation
+ * right-to-left walks it into the gap that opens, and it fades back out as the thread
+ * settles. Driven entirely inside [graphicsLayer] so a drag never costs a recomposition
+ * of the list.
+ */
+@Composable
+private fun BoxScope.TimeGutter(timestamp: Long, revealPx: () -> Float, maxRevealPx: Float) {
+    val label = Format.stamp(timestamp)
+    if (label.isEmpty()) return
+
+    Text(
+        label,
+        fontSize = 11.sp,
+        color = SecondaryText,
+        maxLines = 1,
+        modifier = Modifier.align(Alignment.CenterEnd)
+            .padding(horizontal = 10.dp)
+            .graphicsLayer {
+                val offset = revealPx()
+                translationX = offset + maxRevealPx
+                alpha = (-offset / maxRevealPx).coerceIn(0f, 1f)
+            }
+    )
+}
+
+/** Underlines the copyable runs of a message body without disturbing the rest of the text. */
+private fun highlight(text: String, tokens: List<TextToken>, color: Color): AnnotatedString {
+    if (tokens.isEmpty()) return AnnotatedString(text)
+    return buildAnnotatedString {
+        append(text)
+        tokens.forEach { token ->
+            addStyle(
+                SpanStyle(
+                    color = color,
+                    fontWeight = FontWeight.Medium,
+                    textDecoration = TextDecoration.Underline
+                ),
+                token.range.first,
+                token.range.last + 1
             )
         }
     }
+}
+
+/**
+ * Which copyable run — if any — sits under a tap at [position] in bubble-local coordinates.
+ * The bubble's padding is subtracted to reach text coordinates, and the tap is rejected if it
+ * landed off the end of the line, since offset lookup otherwise snaps to the nearest character
+ * and would copy a token the user never touched.
+ */
+private fun tokenAt(
+    layout: TextLayoutResult?,
+    position: Offset,
+    tokens: List<TextToken>,
+    padX: Float,
+    padY: Float
+): TextToken? {
+    if (tokens.isEmpty()) return null
+    val result = layout ?: return null
+    val point = Offset(position.x - padX, position.y - padY)
+    if (point.x < 0f || point.y < 0f || point.y > result.size.height) return null
+
+    val line = result.getLineForVerticalPosition(point.y)
+    if (point.x < result.getLineLeft(line) - 8f || point.x > result.getLineRight(line) + 8f) return null
+
+    // A tap lands between two characters, so either side of the boundary counts as a hit —
+    // which also makes the last character of a run comfortably tappable.
+    val offset = result.getOffsetForPosition(point)
+    return tokens.firstOrNull { offset in it.range || offset - 1 in it.range }
 }

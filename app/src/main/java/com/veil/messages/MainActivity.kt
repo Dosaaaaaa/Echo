@@ -28,6 +28,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.veil.messages.data.Channel
+import com.veil.messages.data.Drafts
 import com.veil.messages.data.MessageStore
 import com.veil.messages.data.Pins
 import com.veil.messages.data.SecureStore
@@ -220,7 +221,7 @@ private fun AppRoot(activity: FragmentActivity) {
                 onCompose = { push(Screen.NewMessage()) },
                 onContacts = { push(Screen.Contacts) },
                 onSettings = { push(Screen.Settings) },
-                onDelete = { MessageStore.deleteConversation(it) },
+                onDelete = { MessageStore.deleteConversation(it); Drafts.clear(it) },
                 onMarkRead = { MessageStore.markRead(it) },
                 onMarkUnread = { MessageStore.markUnread(it) },
                 onTogglePin = { Pins.toggle(it) }
@@ -236,12 +237,21 @@ private fun AppRoot(activity: FragmentActivity) {
                     onBack = { pop() },
                     onSend = { body ->
                         if (convo != null) {
+                            Drafts.clear(s.id)
                             if (convo.channel == Channel.SMS) SmsSender.send(activity, convo.title, body)
                             else MessageStore.addOutgoing(s.id, body)
                         }
                     },
+                    initialDraft = Drafts.get(s.id),
+                    // A draft belongs to a thread that still exists — deleting the chat while
+                    // something is half-typed must not resurrect it in the inbox.
+                    onDraftChange = { text ->
+                        if (MessageStore.conversation(s.id) != null) Drafts.set(s.id, text)
+                        else Drafts.clear(s.id)
+                    },
                     onDeleteConversation = {
                         MessageStore.deleteConversation(s.id)
+                        Drafts.clear(s.id)
                         pop()
                     },
                     onDeleteMessage = { messageId ->

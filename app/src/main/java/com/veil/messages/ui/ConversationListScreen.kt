@@ -26,13 +26,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.veil.messages.data.ContactStore
 import com.veil.messages.data.Conversation
+import com.veil.messages.data.Drafts
 import com.veil.messages.data.PhoneNumbers
 import com.veil.messages.data.Pins
 import com.veil.messages.ui.theme.AccentGradient
@@ -69,6 +74,7 @@ fun ConversationListScreen(
 
     val book by ContactStore.contacts.collectAsState()
     val pinnedKeys by Pins.pinned.collectAsState()
+    val drafts by Drafts.drafts.collectAsState()
 
     // Search has to resolve names the same way the rows do, or it silently can't find people
     // the inbox is plainly showing: the rows fall back to the *system* address book, so matching
@@ -135,7 +141,8 @@ fun ConversationListScreen(
                     item(key = "pinned-label") { SectionLabel("Pinned") }
                     items(pinned, key = { it.id }) { convo ->
                         ConversationEntry(
-                            convo = convo, isPinned = true, onOpen = onOpen,
+                            convo = convo, isPinned = true, draft = drafts[convo.id].orEmpty(),
+                            onOpen = onOpen,
                             onLongClick = { actionsFor = convo },
                             modifier = Modifier.animateItem()
                         )
@@ -144,7 +151,8 @@ fun ConversationListScreen(
                 }
                 items(others, key = { it.id }) { convo ->
                     ConversationEntry(
-                        convo = convo, isPinned = false, onOpen = onOpen,
+                        convo = convo, isPinned = false, draft = drafts[convo.id].orEmpty(),
+                        onOpen = onOpen,
                         onLongClick = { actionsFor = convo },
                         modifier = Modifier.animateItem()
                     )
@@ -240,6 +248,7 @@ private fun matchesQuery(convo: Conversation, name: String, query: String): Bool
 private fun ConversationEntry(
     convo: Conversation,
     isPinned: Boolean,
+    draft: String,
     onOpen: (String) -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -248,6 +257,7 @@ private fun ConversationEntry(
         ConversationRow(
             convo = convo,
             isPinned = isPinned,
+            draft = draft,
             onClick = { onOpen(convo.id) },
             onLongClick = onLongClick
         )
@@ -260,6 +270,7 @@ private fun ConversationEntry(
 private fun ConversationRow(
     convo: Conversation,
     isPinned: Boolean,
+    draft: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -299,8 +310,18 @@ private fun ConversationRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(3.dp))
+            // An unsent draft takes over the preview line — it's the thing the user still
+            // has to finish, and it's easy to forget a half-written reply otherwise.
+            val preview = remember(draft, convo.lastMessage?.body) {
+                if (draft.isNotBlank()) buildAnnotatedString {
+                    withStyle(SpanStyle(color = iMessageBlue, fontWeight = FontWeight.Medium)) {
+                        append("Draft: ")
+                    }
+                    append(draft.replace("\n", " "))
+                } else AnnotatedString(convo.lastMessage?.body?.replace("\n", " ") ?: "")
+            }
             Text(
-                convo.lastMessage?.body?.replace("\n", " ") ?: "",
+                preview,
                 fontSize = 15.sp,
                 color = if (unread) MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f) else SecondaryText,
                 fontWeight = if (unread) FontWeight.Medium else FontWeight.Normal,

@@ -32,6 +32,14 @@ Echo's visual language and security model but installs as a separate app.
   send in one action; each person still keeps their own private thread.
 - **Full-screen contact picker** — tick multiple contacts and confirm with Done.
   Reads from the private encrypted address book, fully offline.
+- **Copy what matters** — double-tap a bubble to copy it, or double-tap an underlined
+  code, link or number to copy just that. Long-press for the message sheet, or select
+  several messages and copy them together. Clips are marked sensitive so Android 13+
+  never previews them.
+- **Per-conversation drafts** — an unsent reply waits in the thread it belongs to and
+  shows as a "Draft:" preview in the inbox, stored encrypted like everything else.
+- **Slide for timestamps** — drag the thread sideways to reveal every message's own
+  time in the gutter.
 - **Conversation-style notifications** — incoming texts use Android's
   `MessagingStyle` layout with inline and canned replies straight from the shade.
 - **Contact-name resolution** — optionally resolves numbers against your address
