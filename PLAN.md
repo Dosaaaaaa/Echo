@@ -154,27 +154,62 @@ thread so the store rewrite (S06) has something with weight.
 
 # Phase 1 — Safety net
 
-## S01 · Encrypted export · `M`
+## S01 · Encrypted export · `M` — **code complete, needs on-device check**
 
 Ledger §I. The archive currently has one copy and no exit.
 
-- [ ] Define the backup format: a versioned envelope (format version, KDF params,
+- [x] Define the backup format: a versioned envelope (format version, KDF params,
       salt, nonce) wrapping the JSON of messages, contacts, pins, quick replies
       and drafts. Write it down in a comment — S02 and every future migration read it.
-- [ ] Derive the file key from a **user-typed passphrase**, separate from the app
+- [x] Derive the file key from a **user-typed passphrase**, separate from the app
       passcode, so the file is safe sitting on a laptop. Reuse the PBKDF2 helper
       shape from `lock/LockState.kt`.
-- [ ] Write through `ACTION_CREATE_DOCUMENT` — no permission, the user picks the file.
-- [ ] Settings row under a new "Backup" group. Warn plainly that losing the
+- [x] Write through `ACTION_CREATE_DOCUMENT` — no permission, the user picks the file.
+- [x] Settings row under a new "Backup" group. Warn plainly that losing the
       passphrase means losing the file.
-- [ ] Unit test: encode → decode round-trips every store type without loss.
+- [x] Unit test: encode → decode round-trips every store type without loss.
+- [ ] **On-device:** export from the debug install with seeded data, confirm the file
+      lands where chosen and the locker does not re-prompt on return.
 
-**Touches:** `data/SecureStore.kt`, new `data/Backup.kt`, `ui/SettingsScreen.kt`,
+**Touches:** new `data/Backup.kt`, new `test/.../BackupTest.kt`, `ui/SettingsScreen.kt`,
 `MainActivity.kt` (launcher).
 
 **Done when:** a file lands in Downloads, and the unit test proves it decodes back.
 
 **Risk:** none to existing data — this is read-only over the store.
+
+### The format, in short
+
+UTF-8 JSON envelope; header in the clear so a file can be identified without the
+passphrase. PBKDF2-HMAC-SHA256 at 210 000 rounds (matching the locker), AES-256-GCM,
+fresh 16-byte salt and 12-byte nonce per export, header bound to the ciphertext as
+GCM AAD so the version cannot be edited to fool a future parser. Full spec in the
+KDoc on `Backup`. **Bump `Backup.VERSION` and keep the old path readable** when
+changing it; `decode` refuses anything newer than it understands rather than guessing.
+
+### Decisions taken
+
+- **`java.util.Base64`, not `android.util.Base64`.** The Android one is a stub under
+  JVM unit tests and throws; the format has to stay testable off-device. Available
+  from API 26, which is minSdk.
+- **The passcode is never exported.** A restoring phone keeps its own locker, and
+  carrying the hash would hand an attacker a second PBKDF2 target for the same six
+  digits. There is a test asserting the key names never appear in a backup.
+- **Format-level failure tests live in S01, not S02.** `decode` is written here, so
+  wrong-passphrase, truncated, altered-ciphertext, not-a-backup and future-version
+  are covered here. S02 keeps the *merge* tests — that is its own risk, not the
+  format's.
+- **`peek()` added beyond the plan's scope**, reading version-and-readability from the
+  header without a passphrase. S02 needs to reject an unreadable file *before* asking
+  someone to type a secret.
+
+### Verified
+
+34 unit tests pass (12 new), 0 skipped. Debug and release both build.
+`AndroidManifest.xml` is byte-identical to `main` — **the export added no permission.**
+(The merged manifest also lists `USE_FINGERPRINT` and
+`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; both are injected by `androidx.biometric`
+and `androidx.core` respectively and pre-date this work — see Parking lot.)
 
 ## S02 · Restore · `M`
 
@@ -530,4 +565,13 @@ permissions" — it is *find the system component that already holds it.*
 Anything found mid-session that is out of that session's scope. Move it into a
 session above, or delete it.
 
-- _(empty)_
+- **The shipped APK carries two permissions the README's table doesn't list.**
+  `android.permission.USE_FINGERPRINT` is declared by `androidx.biometric:1.1.0`'s own
+  manifest and merges in automatically; `com.veil.messages.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
+  is injected by `androidx.core` because `SmsSender` registers a receiver. Neither was
+  added by any session here and both are harmless — `USE_FINGERPRINT` is the deprecated
+  pre-API-28 sibling of `USE_BIOMETRIC`, install-time and auto-granted. But the README
+  presents its table as the complete set, and someone auditing the APK will find two
+  entries that aren't in it. Either document both, or drop `USE_FINGERPRINT` with a
+  `tools:node="remove"` since minSdk 26 devices fall back through `USE_BIOMETRIC`
+  anyway — worth confirming on an API 26–27 device before removing. _(found in S01)_

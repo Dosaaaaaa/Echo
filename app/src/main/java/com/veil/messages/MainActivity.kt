@@ -27,6 +27,8 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.veil.messages.data.Backup
+import com.veil.messages.data.BackupError
 import com.veil.messages.data.Channel
 import com.veil.messages.data.Drafts
 import com.veil.messages.data.MessageStore
@@ -45,7 +47,12 @@ import com.veil.messages.ui.NewMessageScreen
 import com.veil.messages.ui.PermissionScreen
 import com.veil.messages.ui.SettingsScreen
 import com.veil.messages.ui.theme.VeilTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private const val IMPORTED_FLAG = "sms_imported_v1"
 private const val DEFAULT_PROMPTED_FLAG = "default_sms_prompted_v1"
@@ -128,6 +135,42 @@ private fun AppRoot(activity: FragmentActivity) {
     val optionalPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { Contacts.clearCache() }
+
+    // --- Encrypted backup export ---
+    // The passphrase is asked for before the file picker opens — the user should know what
+    // they are committing to before choosing where it lands — so it waits here across the
+    // activity result, and is dropped the moment the write finishes or the picker is
+    // cancelled. ACTION_CREATE_DOCUMENT needs no storage permission: the user picks the
+    // file and Echo is handed a write URI for that one file.
+    var pendingPassphrase by remember { mutableStateOf<String?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val passphrase = pendingPassphrase
+        pendingPassphrase = null
+        if (uri != null && passphrase != null) {
+            scope.launch {
+                // 210 000 PBKDF2 rounds plus the whole archive as JSON — never on the main thread.
+                val message = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val payload = Backup.snapshot(appVersion(activity))
+                        val bytes = Backup.encode(payload, passphrase)
+                        val stream = activity.contentResolver.openOutputStream(uri)
+                            ?: error("Couldn't open that file for writing.")
+                        stream.use { it.write(bytes) }
+                        "Backed up ${payload.messageCount} message(s) and " +
+                            "${payload.contacts.size} contact(s)"
+                    }.getOrElse { e ->
+                        // BackupError already says something true and specific; anything
+                        // else is an I/O problem with the file the user chose.
+                        if (e is BackupError) e.message ?: "Backup failed."
+                        else "Backup failed: ${e.message ?: "unknown error"}"
+                    }
+                }
+                Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     // Re-check whenever the user returns (e.g. after granting in system Settings).
     DisposableEffect(activity) {
@@ -289,6 +332,14 @@ private fun AppRoot(activity: FragmentActivity) {
                 },
                 onManageContacts = { push(Screen.Contacts) },
                 onChangePin = { rekeying = true },
+                onExportBackup = { passphrase ->
+                    pendingPassphrase = passphrase
+                    // The document picker backgrounds the app; without this the locker
+                    // would demand the passcode on the way back, as it used to for the
+                    // contact picker and the permission dialogs.
+                    LockState.beginTrustedExcursion()
+                    exportLauncher.launch(backupFileName())
+                },
                 onBack = { pop() }
             )
         }
@@ -297,6 +348,15 @@ private fun AppRoot(activity: FragmentActivity) {
 
 private fun hasSmsPerms(context: Context): Boolean =
     SMS_PERMS.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+
+/** Stamped into a backup so a future restore can tell which build wrote the file. */
+private fun appVersion(context: Context): String =
+    runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+        .getOrNull() ?: "unknown"
+
+/** The name offered in the file picker. The user can change it; the date makes them distinct. */
+private fun backupFileName(): String =
+    "echo-backup-" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ".echobak"
 
 private fun openAppSettings(activity: FragmentActivity) {
     activity.startActivity(

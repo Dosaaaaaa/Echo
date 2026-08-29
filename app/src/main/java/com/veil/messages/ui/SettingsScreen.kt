@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
@@ -36,6 +37,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import com.veil.messages.data.Backup
 import com.veil.messages.data.QuickReplies
 import com.veil.messages.debug.DebugTools
 import com.veil.messages.lock.LockState
@@ -53,8 +58,11 @@ fun SettingsScreen(
     onImportExisting: () -> Unit,
     onManageContacts: () -> Unit,
     onChangePin: () -> Unit,
+    onExportBackup: (passphrase: String) -> Unit,
     onBack: () -> Unit
 ) {
+    var askingPassphrase by remember { mutableStateOf(false) }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { AppHeader(title = "Settings", onBack = onBack) }
@@ -106,6 +114,23 @@ fun SettingsScreen(
                     title = "Import existing texts",
                     subtitle = "Copy the SMS history already on your phone. Duplicates are skipped.",
                     onClick = onImportExisting
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
+
+            // --- Backup ---------------------------------------------------------
+            // The counterweight to everything else in this screen. Because Echo keeps no
+            // cloud copy and writes nothing to the system SMS provider, this file is the
+            // only way a history survives a lost phone.
+            SettingsGroup(caption = "Backup") {
+                ActionRow(
+                    icon = Icons.Filled.Backup, iconTint = iMessageBlue,
+                    title = "Export encrypted backup",
+                    subtitle = "Save your messages, contacts and settings to one encrypted " +
+                        "file. Echo keeps no other copy — if this phone is lost, this file " +
+                        "is the only way back.",
+                    onClick = { askingPassphrase = true }
                 )
             }
 
@@ -174,6 +199,110 @@ fun SettingsScreen(
             Spacer(Modifier.height(40.dp))
         }
     }
+
+    if (askingPassphrase) {
+        BackupPassphraseDialog(
+            onDismiss = { askingPassphrase = false },
+            onConfirm = { passphrase ->
+                askingPassphrase = false
+                onExportBackup(passphrase)
+            }
+        )
+    }
+}
+
+/**
+ * Asks for the passphrase that will protect the backup file, and makes the stakes plain
+ * before anything is written: this is a different secret from the app passcode, and nothing
+ * anywhere can recover the file without it.
+ *
+ * The field is typed as a password, which also keeps the passphrase out of the keyboard's
+ * personalised learning — the one route by which text can leave a phone this app has no
+ * network permission to reach.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BackupPassphraseDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    var passphrase by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var reveal by remember { mutableStateOf(false) }
+
+    val tooShort = passphrase.isNotEmpty() && passphrase.length < Backup.MIN_PASSPHRASE
+    val mismatched = confirmation.isNotEmpty() && confirmation != passphrase
+    val ready = passphrase.length >= Backup.MIN_PASSPHRASE && confirmation == passphrase
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Choose a backup passphrase") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "This is not your Echo passcode. A backup file can be copied and guessed " +
+                        "at forever, so it needs a longer secret of its own — at least " +
+                        "${Backup.MIN_PASSPHRASE} characters.",
+                    fontSize = 13.sp, color = SecondaryText, lineHeight = 18.sp
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Write it down somewhere safe. If you lose it, the file cannot be opened — " +
+                        "not by you, and not by Echo.",
+                    fontSize = 13.sp, color = DangerRed, lineHeight = 18.sp
+                )
+                Spacer(Modifier.height(16.dp))
+
+                OutlinedTextField(
+                    value = passphrase,
+                    onValueChange = { passphrase = it },
+                    label = { Text("Passphrase") },
+                    singleLine = true,
+                    isError = tooShort,
+                    supportingText = if (tooShort) {
+                        { Text("At least ${Backup.MIN_PASSPHRASE} characters") }
+                    } else null,
+                    visualTransformation =
+                        if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Next
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = confirmation,
+                    onValueChange = { confirmation = it },
+                    label = { Text("Type it again") },
+                    singleLine = true,
+                    isError = mismatched,
+                    supportingText = if (mismatched) {
+                        { Text("These don't match") }
+                    } else null,
+                    visualTransformation =
+                        if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    Modifier.fillMaxWidth().clickable { reveal = !reveal }.padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(checked = reveal, onCheckedChange = { reveal = it })
+                    Text("Show passphrase", fontSize = 14.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(passphrase) }, enabled = ready) {
+                Text("Choose file")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 /** A tappable settings row: leading icon, title, optional subtitle and chevron. */

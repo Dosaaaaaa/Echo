@@ -1,5 +1,34 @@
 # Echo — Release Notes
 
+## v1.13-echo — unreleased
+
+Until now, the messages in Echo had exactly one copy. Backups are off, nothing is written to
+the phone's own SMS log, and there was no way to get anything out — so a lost phone meant a
+lost history. This release opens the one door that was missing.
+
+### New
+
+- **Encrypted backup.** Settings ▸ Backup ▸ **Export encrypted backup** writes your messages,
+  contacts, pinned threads, quick replies and unsent drafts into a single file, encrypted
+  under a passphrase you choose. You pick where it goes — Echo asks for no storage permission
+  and only ever gets to write the one file you point it at.
+
+  - **The backup passphrase is not your Echo passcode.** A six-digit PIN is fine on a phone
+    that slows down guesses; it is no protection at all on a file someone can copy and attack
+    for as long as they like. So a backup gets its own longer secret — at least 8 characters.
+  - **Nothing can open the file without it.** Not you, not Echo. Write it down somewhere safe.
+  - **Your passcode is never put in the backup.** A phone you restore onto keeps its own
+    locker; there is no reason for the old one to travel, and good reason for it not to.
+
+### Privacy (unchanged)
+
+- No INTERNET permission, no Google services, no analytics, no cloud, no accounts. The backup
+  goes exactly where you put it and nowhere else.
+- **No new permissions.** The file is written through Android's own document picker, which
+  hands Echo access to that single file and nothing more.
+
+---
+
 ## v1.12-echo — 2026-08-15
 
 Everything in this release is about getting text *out* of a thread — codes, links and whole
