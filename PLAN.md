@@ -211,21 +211,62 @@ changing it; `decode` refuses anything newer than it understands rather than gue
 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; both are injected by `androidx.biometric`
 and `androidx.core` respectively and pre-date this work — see Parking lot.)
 
-## S02 · Restore · `M`
+## S02 · Restore · `M` — **code complete, needs on-device check**
 
-- [ ] Read through `ACTION_OPEN_DOCUMENT`; wrong passphrase fails with a clear message,
+- [x] Read through `ACTION_OPEN_DOCUMENT`; wrong passphrase fails with a clear message,
       not a crash.
-- [ ] Decide and implement the merge strategy: **merge, never clobber** — reuse the
+- [x] Decide and implement the merge strategy: **merge, never clobber** — reuse the
       duplicate-detection already in `MessageStore.importBatch` (same body + timestamp
       + direction). Report "Restored N messages, skipped M duplicates".
-- [ ] Refuse a file whose format version is newer than the build understands.
-- [ ] Unit tests: merge into an empty store, merge into a populated store, wrong
+- [x] Refuse a file whose format version is newer than the build understands.
+- [x] Unit tests: merge into an empty store, merge into a populated store, wrong
       passphrase, truncated file, future format version.
+- [ ] **On-device:** on the debug install — seed, export, wipe messages, restore, and
+      confirm the threads come back. Then restore the same file again and confirm it
+      reports that nothing changed.
 
 **Done when:** export from the debug install, wipe it, restore, and the threads
 come back identical. Only then is Phase 3 unblocked.
 
 **Risk:** high — this writes to the store. Test exclusively on the debug install.
+
+### The merge rules
+
+| Store | Rule |
+| --- | --- |
+| Messages | Added unless the same body + timestamp + direction is already in that thread. |
+| Contacts | Added unless the number already matches a saved contact. |
+| Pins | Set union — `Pins.merge`, not `toggle`. |
+| Quick replies | Union, this phone's order first. |
+| Drafts | Only for threads with nothing half-typed. A live draft always wins. |
+
+The flow is **file → passphrase → summary → apply**, in that order on purpose: the
+envelope header is readable without the passphrase, so a wrong or too-new file is
+rejected before anyone types a long secret, and the summary is the last chance to
+notice it's the wrong backup before the one write in Echo that has no undo.
+
+### Decisions taken
+
+- **`MessageStore.importBatch` was split**, with the merge extracted to a pure
+  `mergeImports(current, items)` and the store write left as a thin wrapper. Same
+  logic, now reachable from a JVM test — `SecureStore` needs an Android context, and
+  this code writes to a store holding the only copy of a history. The existing eight
+  `MessageStoreMergeTest` cases still pass unchanged, which is the evidence the
+  refactor was behaviour-preserving.
+- **`ImportItem` gained `status: MsgStatus?` and `read: Boolean`.** Without them a
+  restore laundered a failed send into a sent one and marked every unread message
+  read. `status` is *nullable* so `SmsImporter` — which passes neither — keeps its
+  exact previous behaviour; there is a test pinning that.
+- **`Pins.merge` added.** `toggle` was the only entry point and would have been
+  actively wrong here: a thread pinned both in the backup and on the phone would have
+  come back *un*pinned.
+- **A confirmation step was added beyond the plan's list.** Restoring is the only
+  write in the app with no undo, so it shows the file's date, counts and origin first.
+
+### Verified
+
+47 unit tests pass (13 new), 0 skipped. Debug and release both build.
+`AndroidManifest.xml` still byte-identical to `main` — **restore added no permission.**
 
 ---
 

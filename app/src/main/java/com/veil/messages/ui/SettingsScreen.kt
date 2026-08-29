@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.*
@@ -59,6 +60,7 @@ fun SettingsScreen(
     onManageContacts: () -> Unit,
     onChangePin: () -> Unit,
     onExportBackup: (passphrase: String) -> Unit,
+    onRestoreBackup: () -> Unit,
     onBack: () -> Unit
 ) {
     var askingPassphrase by remember { mutableStateOf(false) }
@@ -131,6 +133,14 @@ fun SettingsScreen(
                         "file. Echo keeps no other copy — if this phone is lost, this file " +
                         "is the only way back.",
                     onClick = { askingPassphrase = true }
+                )
+                RowDivider()
+                ActionRow(
+                    icon = Icons.Filled.Restore, iconTint = iMessageBlue,
+                    title = "Restore from backup",
+                    subtitle = "Merge a backup file into this phone. Nothing here is deleted — " +
+                        "anything you already have is skipped.",
+                    onClick = onRestoreBackup
                 )
             }
 

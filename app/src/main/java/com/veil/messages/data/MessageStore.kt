@@ -117,45 +117,66 @@ object MessageStore {
      */
     fun importBatch(items: List<ImportItem>): Int {
         synchronized(lock) {
-            val map = LinkedHashMap<String, Conversation>()
-            _conversations.value.forEach { map[it.id] = it.copy(messages = it.messages.toMutableList()) }
-            var added = 0
-            for (item in items) {
-                val id = conversationId(item.channel, item.address)
-                val existing = map[id]
-                // copy() shares the same messages list, so appending below still lands in the map.
-                val convo = when {
-                    existing == null ->
-                        Conversation(id, item.address, item.channel, mutableListOf()).also { map[id] = it }
-                    preferredAddress(existing.title, item.address) != existing.title ->
-                        existing.copy(title = item.address).also { map[id] = it }
-                    else -> existing
-                }
-                val isDuplicate = convo.messages.any {
-                    it.body == item.body && it.timestamp == item.timestamp && it.incoming == item.incoming
-                }
-                if (!isDuplicate) {
-                    convo.messages.add(
-                        Message(
-                            id = UUID.randomUUID().toString(),
-                            conversationId = id,
-                            body = item.body,
-                            timestamp = item.timestamp,
-                            incoming = item.incoming,
-                            channel = item.channel,
-                            status = if (item.incoming) MsgStatus.NONE else MsgStatus.SENT
-                        )
-                    )
-                    added++
-                }
+            val result = mergeImports(_conversations.value, items)
+            if (result.added > 0) {
+                _conversations.value = result.conversations
+                persist(result.conversations)
             }
-            if (added > 0) {
-                val sorted = map.values.sortedByDescending { it.lastTimestamp }
-                _conversations.value = sorted
-                persist(sorted)
-            }
-            return added
+            return result.added
         }
+    }
+
+    /** The outcome of [mergeImports]: the combined threads, and how many messages were new. */
+    internal data class MergeResult(val conversations: List<Conversation>, val added: Int)
+
+    /**
+     * The merge behind [importBatch], as a pure function so it can be exercised without a
+     * `SecureStore` — which needs an Android context and so is out of reach of a unit test.
+     * Restoring a backup runs through here too, and that writes to a store holding the only
+     * copy of someone's history, so it is worth being able to prove what it does.
+     *
+     * Never destructive: existing threads and messages are carried over untouched, and an
+     * incoming item is dropped when the same body, timestamp and direction is already
+     * present in its thread. Running the same import twice therefore changes nothing.
+     */
+    internal fun mergeImports(current: List<Conversation>, items: List<ImportItem>): MergeResult {
+        val map = LinkedHashMap<String, Conversation>()
+        current.forEach { map[it.id] = it.copy(messages = it.messages.toMutableList()) }
+        var added = 0
+        for (item in items) {
+            val id = conversationId(item.channel, item.address)
+            val existing = map[id]
+            // copy() shares the same messages list, so appending below still lands in the map.
+            val convo = when {
+                existing == null ->
+                    Conversation(id, item.address, item.channel, mutableListOf()).also { map[id] = it }
+                preferredAddress(existing.title, item.address) != existing.title ->
+                    existing.copy(title = item.address).also { map[id] = it }
+                else -> existing
+            }
+            val isDuplicate = convo.messages.any {
+                it.body == item.body && it.timestamp == item.timestamp && it.incoming == item.incoming
+            }
+            if (!isDuplicate) {
+                convo.messages.add(
+                    Message(
+                        id = UUID.randomUUID().toString(),
+                        conversationId = id,
+                        body = item.body,
+                        timestamp = item.timestamp,
+                        incoming = item.incoming,
+                        channel = item.channel,
+                        // A restored message carries its own delivery state and read flag.
+                        // The SMS importer supplies neither, and keeps the old behaviour:
+                        // anything it has already sent is, by definition, sent.
+                        status = item.status ?: if (item.incoming) MsgStatus.NONE else MsgStatus.SENT,
+                        read = item.read
+                    )
+                )
+                added++
+            }
+        }
+        return MergeResult(map.values.sortedByDescending { it.lastTimestamp }, added)
     }
 
     /** Permanently removes an entire conversation (and all its messages) from the encrypted store. */

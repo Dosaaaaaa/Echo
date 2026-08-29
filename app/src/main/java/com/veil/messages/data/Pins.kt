@@ -51,6 +51,24 @@ object Pins {
         }
     }
 
+    /**
+     * Adds [keys] to the pinned set, leaving existing pins alone. Used when restoring a
+     * backup: [toggle] would be exactly wrong there, since a thread pinned on both the
+     * backup and this phone would come back unpinned. Returns how many were new.
+     *
+     * [keys] are already-normalised [keyFor] values, which is what a backup stores.
+     */
+    fun merge(keys: Collection<String>): Int {
+        synchronized(lock) {
+            val updated = _pinned.value.toMutableSet()
+            val before = updated.size
+            updated.addAll(keys.filter { it.isNotEmpty() })
+            val added = updated.size - before
+            if (added > 0) persist(updated)
+            return added
+        }
+    }
+
     private fun persist(set: Set<String>) {
         _pinned.value = set
         SecureStore.putString(KEY, json.encodeToString(ListSerializer(String.serializer()), set.toList()))

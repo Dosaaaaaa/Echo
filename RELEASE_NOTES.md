@@ -20,6 +20,19 @@ lost history. This release opens the one door that was missing.
   - **Your passcode is never put in the backup.** A phone you restore onto keeps its own
     locker; there is no reason for the old one to travel, and good reason for it not to.
 
+- **Restore, without losing anything.** Settings ▸ Backup ▸ **Restore from backup** merges a
+  file back into this phone. It is a merge, never a replacement:
+
+  - **Nothing on the phone is deleted.** Messages you already have are skipped rather than
+    duplicated, so restoring the same file twice changes nothing the second time.
+  - **A half-written reply is left alone.** A draft waiting in a composer is newer than one
+    in a file, so the file never overwrites it.
+  - **You see what's in the file before anything is written** — when it was made, how many
+    messages and contacts it holds, and which version of Echo wrote it. Echo checks the file
+    is a readable backup *before* asking for the passphrase, so a wrong file costs you
+    nothing but a tap.
+  - Afterwards it tells you exactly what it did: what came back, and what was already here.
+
 ### Privacy (unchanged)
 
 - No INTERNET permission, no Google services, no analytics, no cloud, no accounts. The backup

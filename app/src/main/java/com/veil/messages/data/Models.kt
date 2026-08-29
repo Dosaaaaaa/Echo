@@ -46,5 +46,13 @@ data class ImportItem(
     val address: String,
     val body: String,
     val timestamp: Long,
-    val incoming: Boolean
+    val incoming: Boolean,
+    /**
+     * Delivery state to preserve, for a source that knows it — a restored backup does.
+     * Null keeps the behaviour the system-SMS importer has always had: an outgoing message
+     * it finds in the provider was, by definition, sent.
+     */
+    val status: MsgStatus? = null,
+    /** Whether the user had already seen it. The SMS importer leaves history read. */
+    val read: Boolean = true
 )

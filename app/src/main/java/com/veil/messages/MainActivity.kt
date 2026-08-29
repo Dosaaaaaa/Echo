@@ -29,6 +29,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.veil.messages.data.Backup
 import com.veil.messages.data.BackupError
+import com.veil.messages.data.BackupPayload
+import com.veil.messages.data.Restore
 import com.veil.messages.data.Channel
 import com.veil.messages.data.Drafts
 import com.veil.messages.data.MessageStore
@@ -45,6 +47,8 @@ import com.veil.messages.ui.ConversationListScreen
 import com.veil.messages.ui.LockScreen
 import com.veil.messages.ui.NewMessageScreen
 import com.veil.messages.ui.PermissionScreen
+import com.veil.messages.ui.RestoreConfirmDialog
+import com.veil.messages.ui.RestorePassphraseDialog
 import com.veil.messages.ui.SettingsScreen
 import com.veil.messages.ui.theme.VeilTheme
 import kotlinx.coroutines.Dispatchers
@@ -168,6 +172,57 @@ private fun AppRoot(activity: FragmentActivity) {
                     }
                 }
                 Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    // --- Encrypted backup restore ---
+    // Three steps, deliberately in this order: pick the file, then the passphrase, then a
+    // confirmation showing what the file holds. The header is readable without the
+    // passphrase, so a wrong or unreadable file is rejected before anyone types a long
+    // secret — and the summary is the last chance to notice it's the wrong backup, since
+    // restoring is the one write in Echo with no undo behind it.
+    var restoreBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var restorePayload by remember { mutableStateOf<BackupPayload?>(null) }
+    var restoreError by remember { mutableStateOf<String?>(null) }
+    var restoreBusy by remember { mutableStateOf(false) }
+
+    fun endRestore() {
+        restoreBytes = null; restorePayload = null; restoreError = null; restoreBusy = false
+    }
+
+    val restoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val bytes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: error("Couldn't open that file.")
+                    }
+                }
+                bytes.onSuccess { data ->
+                    val header = Backup.peek(data)
+                    when {
+                        header == null ->
+                            Toast.makeText(activity, "That file isn't an Echo backup.", Toast.LENGTH_LONG).show()
+                        !header.readable ->
+                            Toast.makeText(
+                                activity,
+                                "That backup was written by a newer version of Echo (format " +
+                                    "${header.version}, this build reads ${Backup.VERSION}). " +
+                                    "Update Echo and try again.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        else -> restoreBytes = data
+                    }
+                }.onFailure {
+                    Toast.makeText(
+                        activity, "Couldn't read that file: ${it.message ?: "unknown error"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }
@@ -340,9 +395,54 @@ private fun AppRoot(activity: FragmentActivity) {
                     LockState.beginTrustedExcursion()
                     exportLauncher.launch(backupFileName())
                 },
+                onRestoreBackup = {
+                    LockState.beginTrustedExcursion()
+                    // Any file: a backup can be renamed, and file managers disagree about
+                    // what MIME type a .echobak is. Backup.peek rejects anything that isn't one.
+                    restoreLauncher.launch(arrayOf("*/*"))
+                },
                 onBack = { pop() }
             )
         }
+    }
+
+    // The restore prompts overlay whichever screen is showing. Held outside the Crossfade so
+    // the flow survives the user navigating, and ordered so the summary replaces the
+    // passphrase prompt once the file has actually been opened.
+    val pendingPayload = restorePayload
+    val pendingBytes = restoreBytes
+    when {
+        pendingPayload != null -> RestoreConfirmDialog(
+            payload = pendingPayload,
+            onDismiss = { endRestore() },
+            onConfirm = {
+                endRestore()
+                scope.launch {
+                    // Writes every store — off the main thread, like the export.
+                    val result = withContext(Dispatchers.IO) { Restore.apply(pendingPayload) }
+                    Toast.makeText(activity, result.summary, Toast.LENGTH_LONG).show()
+                }
+            }
+        )
+        pendingBytes != null -> RestorePassphraseDialog(
+            error = restoreError,
+            busy = restoreBusy,
+            onDismiss = { endRestore() },
+            onConfirm = { passphrase ->
+                restoreBusy = true
+                scope.launch {
+                    val decoded = withContext(Dispatchers.IO) {
+                        runCatching { Backup.decode(pendingBytes, passphrase) }
+                    }
+                    restoreBusy = false
+                    decoded
+                        .onSuccess { restoreError = null; restorePayload = it }
+                        // A wrong passphrase keeps the prompt open rather than dumping the
+                        // user back to Settings to pick the file all over again.
+                        .onFailure { restoreError = it.message ?: "Couldn't read that backup." }
+                }
+            }
+        )
     }
 }
 
