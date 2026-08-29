@@ -36,6 +36,13 @@ Echo's visual language and security model but installs as a separate app.
   code, link or number to copy just that. Long-press for the message sheet, or select
   several messages and copy them together. Clips are marked sensitive so Android 13+
   never previews them.
+- **Encrypted backup and restore** — the one deliberate way data leaves the device. Export
+  messages, contacts, pins, quick replies and drafts into a single file encrypted under a
+  passphrase of your own (not the app passcode), written wherever you choose through
+  Android's document picker — so **no storage permission is involved**. Restoring merges:
+  nothing already on the phone is deleted, duplicates are skipped, and a half-typed draft is
+  never overwritten. Your passcode is never put in the file.
+
 - **Per-conversation drafts** — an unsent reply waits in the thread it belongs to and
   shows as a "Draft:" preview in the inbox, stored encrypted like everything else.
 - **Slide for timestamps** — drag the thread sideways to reveal every message's own
@@ -59,6 +66,20 @@ See [`RELEASE_NOTES.md`](RELEASE_NOTES.md) for the full change history, and
 | `USE_BIOMETRIC` | Fingerprint / face unlock for the locker. |
 
 There is deliberately **no `INTERNET` permission**.
+
+Two further permissions appear in the built APK without being declared above, because the
+libraries Echo uses declare them and Android merges them in:
+
+| Merged in by | Permission | What it is |
+| --- | --- | --- |
+| `androidx.biometric` | `USE_FINGERPRINT` | The pre-Android-9 sibling of `USE_BIOMETRIC`, deprecated and auto-granted. |
+| `androidx.core` | `…DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | A private, app-local guard so the receiver that reports SMS send results cannot be triggered by other apps. |
+
+Neither reaches the network and neither prompts. They are listed here because the table above
+is meant to be the complete picture of what the installed app holds.
+
+Backup and restore add **no permission at all** — the Storage Access Framework hands Echo a
+URI for the single file you picked, and nothing more.
 
 ## Build
 

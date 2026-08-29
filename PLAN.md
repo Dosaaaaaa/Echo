@@ -616,3 +616,17 @@ session above, or delete it.
   entries that aren't in it. Either document both, or drop `USE_FINGERPRINT` with a
   `tools:node="remove"` since minSdk 26 devices fall back through `USE_BIOMETRIC`
   anyway — worth confirming on an API 26–27 device before removing. _(found in S01)_
+  → **Documented in the README for now**; removing `USE_FINGERPRINT` still needs an
+  API 26–27 device to confirm biometrics keep working, so it stays parked.
+
+- **`androidx.navigation:navigation-compose:2.8.5` is declared and never used** —
+  `MainActivity` hand-rolls its back stack. Either adopt it deliberately or drop the
+  dependency; don't half-migrate. _(noted in `CLAUDE.md`, found in S00)_
+
+- **Lint has never been run here.** `abortOnError = false` and `checkReleaseBuilds =
+  false`, and `:app:lintDebug` cannot resolve its androidTest classpath offline. Run it
+  once from a networked machine — it is the cheapest source of findings left.
+
+- **Untested pure logic**: `PhoneNumbers` and `Format` have no direct tests, and
+  `LockState`'s cooldown escalation and clock-tamper clamp have none. Worth pinning
+  `LockState`'s current behaviour **before S07 rewrites it**, not after.
