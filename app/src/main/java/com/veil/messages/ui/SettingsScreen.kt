@@ -9,9 +9,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.People
@@ -32,8 +34,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import com.veil.messages.data.QuickReplies
+import com.veil.messages.debug.DebugTools
 import com.veil.messages.lock.LockState
+import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.Divider
 import com.veil.messages.ui.theme.SecondaryText
 import com.veil.messages.ui.theme.iMessageBlue
@@ -133,6 +139,36 @@ fun SettingsScreen(
                 )
                 RowDivider()
                 AutoLockSection()
+            }
+
+            // --- Developer ------------------------------------------------------
+            // Debug builds only. DebugTools.ENABLED is a per-build-type constant, so in a
+            // release build this whole branch folds away and the seed code isn't compiled.
+            if (DebugTools.ENABLED) {
+                val context = LocalContext.current
+                fun toast(message: String) {
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+
+                Spacer(Modifier.height(24.dp))
+
+                SettingsGroup(caption = "Developer") {
+                    ActionRow(
+                        icon = Icons.Filled.BugReport, iconTint = SecondaryText,
+                        title = "Seed demo data",
+                        subtitle = "Fabricated threads covering codes, links, short codes and a long " +
+                            "thread. Safe to run twice — duplicates are skipped.",
+                        onClick = { toast(DebugTools.seed()) }
+                    )
+                    RowDivider()
+                    ActionRow(
+                        icon = Icons.Filled.DeleteSweep, iconTint = DangerRed,
+                        title = "Delete all messages",
+                        subtitle = "Empties the message store so a migration can be re-run from " +
+                            "clean. Contacts and your passcode are left alone.",
+                        onClick = { toast(DebugTools.wipeMessages()) }
+                    )
+                }
             }
 
             Spacer(Modifier.height(40.dp))

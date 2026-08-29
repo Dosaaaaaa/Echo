@@ -1,0 +1,5 @@
+<resources>
+    <!-- Overrides the name in src/main for debug builds only, so the test install is
+         distinguishable from the real Echo on the launcher and in the app switcher. -->
+    <string name="app_name">Echo (debug)</string>
+</resources>

@@ -1,0 +1,533 @@
+# Echo — Execution Plan
+
+A session-by-session plan for the work identified in the permission ledger review
+(2026-08-29). Each session below is one sitting: one branch, one coherent change,
+one thing you can verify before you stop.
+
+**Ground rule for every session:** before adding any Android permission, check
+§ *The ledger* at the bottom of this file. Almost every feature here is buildable
+by finding the system component that already holds the permission.
+
+---
+
+## How to run a session
+
+1. Read `CLAUDE.md` and this file. Find the first unchecked session.
+2. Branch: `git checkout -b feat/sNN-short-name`
+3. Do the work. Keep to the session's scope — park anything else in § *Parking lot*.
+4. `./gradlew :app:testDebugUnitTest :app:assembleDebug`
+5. Install the **debug** build and verify (see § *Testing on a phone with real data*).
+6. Tick the boxes here, add a line to `RELEASE_NOTES.md` under the release heading.
+7. Commit, merge to `main`.
+
+### Standing conventions
+
+- **Never add `INTERNET`.** Not for a library, not for a crash reporter, not temporarily.
+- **Extract strings as you touch a screen.** Every hardcoded literal you edit moves to
+  `strings.xml` in the same commit. This is how S19 stays small instead of impossible.
+- **Tests for anything that touches stored data.** `MessageStoreMergeTest` is the model:
+  it exists because a migration rewrites a real user's encrypted store on first launch.
+- **Bump `versionCode`/`versionName` once per release**, not per session.
+
+### Testing on a phone with real data
+
+The primary Echo install holds real messages that exist nowhere else. Until S02
+ships there is no restore path, so:
+
+- The debug build installs as `com.veil.messages.debug`, labelled **Echo (debug)**,
+  with its own data directory — so it sits alongside the real app. Set up in S00:
+  ```kotlin
+  buildTypes {
+      debug {
+          applicationIdSuffix = ".debug"
+          versionNameSuffix = "-debug"
+      }
+  }
+  ```
+  The label comes from `app/src/debug/res/values/strings.xml`, which overrides
+  `app_name` for the debug source set. A `resValue` was rejected: it collides with
+  the `strings.xml` entry and, being generated, could never be translated in S20.
+- Seed fake data with **Settings ▸ Developer ▸ Seed demo data** (debug builds only).
+- Verify every storage or crypto change on the debug install with seeded data first.
+- **Do not make the debug build the default SMS app** — it would take the role from
+  the real Echo and incoming texts would land in the debug store.
+- Only promote to the real install after the debug build passes.
+- Never drive the real install's UI by screen coordinates.
+
+---
+
+## Phase map
+
+```
+ S00  scaffolding
+   │
+   ▼
+ PHASE 1 ── S01 export ──▶ S02 restore ──────────────┐   safety net
+                                                      │   (blocks Phase 3)
+ PHASE 2 ── S03 sending ─ S04 notifications ─ S05 intents & composer
+            (no dependency on Phase 1 — reorder freely if you want momentum)
+                                                      │
+                                                      ▼
+ PHASE 3 ── S06 store rewrite ──▶ S07 PIN-derived key ──▶ S08 crypto lib + R8
+                    │                                          storage foundation
+                    ├──────────────────────────┐
+                    ▼                          ▼
+ PHASE 4 ── S09 blocklist ─ S10 delete safety ─ S11 thread UX
+ PHASE 5 ── S12 panic controls ─ S13 per-thread lock
+ PHASE 6 ── S14 MMS receive ──▶ S15 MMS send ──▶ S16 group threads   (needs S06)
+ PHASE 7 ── S17 shared contacts ─ S18 platform integration
+ PHASE 8 ── S19 accessibility ─ S20 localization ─ S21 appearance
+```
+
+**Why export comes first:** the archive is unprotected *today*, independent of what
+gets built next. S06 and S07 both rewrite every byte of stored data on a live device.
+Doing either without a restore path is a bet with no hedge.
+
+**Phase 2 has no dependency on Phase 1.** If you want two quick wins before the
+plumbing, S03 and S05 are each an afternoon and immediately visible.
+
+---
+
+## Releases
+
+| Release | Sessions | Theme |
+| --- | --- | --- |
+| `v1.13-echo` | S00–S05 | Your messages can leave the phone, and sending tells the truth |
+| `v1.14-echo` | S06–S08 | The passcode protects the data |
+| `v1.15-echo` | S09–S11 | Control over the inbox |
+| `v1.16-echo` | S12–S13 | Under duress |
+| `v1.17-echo` | S14–S16 | Picture and group messages |
+| `v1.18-echo` | S17–S21 | Platform fit and polish |
+
+---
+
+# Phase 0 — Scaffolding
+
+## S00 · Set up for multi-session work · `S` — **done**
+
+- [x] Write `CLAUDE.md`: the no-`INTERNET` rule, the permission ledger pointer, the
+      real-data testing constraint, the store shape, the string-extraction convention,
+      release/versioning convention.
+- [x] Add the `.debug` applicationId suffix (see above) and confirm both installs
+      coexist on the phone.
+- [x] Add a debug-only seed helper that fills the store with fabricated threads, so
+      storage and crypto work is never first tested against real messages.
+- [x] Confirm `./gradlew :app:testDebugUnitTest` is green from a clean checkout.
+
+**Done when:** a debug Echo sits next to the real one on the phone, holding fake data.
+
+### What shipped
+
+- `CLAUDE.md` — invariants, the "which system component already holds it?" table,
+  the store pattern, house style, the `com.veil.messages` / Echo naming history.
+- `app/build.gradle.kts` — a `debug` build type with the applicationId suffix.
+- `app/src/debug/res/values/strings.xml` — the *Echo (debug)* label.
+- `app/src/debug/java/.../debug/DebugTools.kt` — the seed, plus a message wipe.
+- `app/src/release/java/.../debug/DebugTools.kt` — a no-op twin with `ENABLED = false`,
+  so `SettingsScreen` can call it unconditionally and the seed cannot ship.
+- `ui/SettingsScreen.kt` — a Developer group behind `DebugTools.ENABLED`.
+
+**Verified:** debug manifest is `com.veil.messages.debug` and release is
+`com.veil.messages`; the debug label reads *Echo (debug)*; the seed data appears in
+the debug APK's dex and is **absent** from the release APK (stub compiles to 1 091
+bytes vs 7 096). Unit tests and both variants build clean.
+
+### Decisions taken
+
+- **Source-set override, not `resValue`,** for the debug app name — see above.
+- **`DebugTools` is two source sets, not a `BuildConfig.DEBUG` guard.** `buildConfig`
+  is not enabled in this project, and the twin-object pattern keeps the seed out of
+  the release *compilation* rather than merely out of the code path.
+- **No `RELEASE_NOTES.md` entry.** S00 changes nothing a user of a release build can
+  see. The `v1.13-echo` section gets created by S01, the first user-visible change.
+
+### The seed deliberately carries awkward cases
+
+Not a uniform sample — it holds what the roadmap has to handle, so features meet them
+on the first run instead of months later on a real message: a one-time code and a bank
+alert with a code *and* a link (S04), an alphanumeric short-code sender with no digits
+to normalise, the same person under two spellings of their number (the thread-key
+merge), a message long enough to split into several SMS parts (S05), and a 120-message
+thread so the store rewrite (S06) has something with weight.
+
+---
+
+# Phase 1 — Safety net
+
+## S01 · Encrypted export · `M`
+
+Ledger §I. The archive currently has one copy and no exit.
+
+- [ ] Define the backup format: a versioned envelope (format version, KDF params,
+      salt, nonce) wrapping the JSON of messages, contacts, pins, quick replies
+      and drafts. Write it down in a comment — S02 and every future migration read it.
+- [ ] Derive the file key from a **user-typed passphrase**, separate from the app
+      passcode, so the file is safe sitting on a laptop. Reuse the PBKDF2 helper
+      shape from `lock/LockState.kt`.
+- [ ] Write through `ACTION_CREATE_DOCUMENT` — no permission, the user picks the file.
+- [ ] Settings row under a new "Backup" group. Warn plainly that losing the
+      passphrase means losing the file.
+- [ ] Unit test: encode → decode round-trips every store type without loss.
+
+**Touches:** `data/SecureStore.kt`, new `data/Backup.kt`, `ui/SettingsScreen.kt`,
+`MainActivity.kt` (launcher).
+
+**Done when:** a file lands in Downloads, and the unit test proves it decodes back.
+
+**Risk:** none to existing data — this is read-only over the store.
+
+## S02 · Restore · `M`
+
+- [ ] Read through `ACTION_OPEN_DOCUMENT`; wrong passphrase fails with a clear message,
+      not a crash.
+- [ ] Decide and implement the merge strategy: **merge, never clobber** — reuse the
+      duplicate-detection already in `MessageStore.importBatch` (same body + timestamp
+      + direction). Report "Restored N messages, skipped M duplicates".
+- [ ] Refuse a file whose format version is newer than the build understands.
+- [ ] Unit tests: merge into an empty store, merge into a populated store, wrong
+      passphrase, truncated file, future format version.
+
+**Done when:** export from the debug install, wipe it, restore, and the threads
+come back identical. Only then is Phase 3 unblocked.
+
+**Risk:** high — this writes to the store. Test exclusively on the debug install.
+
+---
+
+# Phase 2 — Free correctness wins
+
+No storage risk. Each of these is small and immediately visible.
+
+## S03 · Sending tells the truth · `S`
+
+Ledger §III.
+
+- [ ] **Delivery reports.** Build a second `PendingIntent` array and pass it as the
+      final argument to `sendMultipartTextMessage`. `MsgStatus.DELIVERED` and its
+      "· Delivered" label already exist and are unreachable today.
+- [ ] **Retry a failed send.** Tap a failed bubble to resend; add "Resend" to the
+      long-press sheet.
+- [ ] **Reply on the SIM the message arrived on.** Read the subscription id from the
+      incoming broadcast extra, store it on `Message`, send with
+      `SmsManager.createForSubscriptionId(subId)`. No permission — the id came from
+      the message, not from enumerating SIMs. Stop there; a SIM *picker* would need
+      `READ_PHONE_STATE`.
+
+**Touches:** `sms/SmsSender.kt`, `sms/SmsReceiver.kt`, `data/Models.kt`,
+`ui/ChatScreen.kt`.
+
+**Done when:** a text to yourself reaches "Delivered", and on a dual-SIM phone a
+reply goes out on the receiving line.
+
+## S04 · Notifications stop losing messages · `M`
+
+Ledger §III.
+
+- [ ] **Stack messages per thread.** `MessagingStyle` is rebuilt with one
+      `addMessage` per arrival, so three texts in a row show only the third. Replay
+      the last few messages of the thread into the style.
+- [ ] **Group summary** across threads.
+- [ ] **"Copy 483920" action.** Run the existing `Linkify.tokens()` in `SmsReceiver`;
+      when a message holds exactly one 4+ digit run, replace the third action button
+      with a copy-code button. This is the mitigation for Echo breaking SMS autofill
+      phone-wide — highest value in this session.
+- [ ] **MMS arrival notice.** `MmsReceiver` is an empty body and Echo owns MMS
+      delivery, so picture messages vanish with no trace. Post *"Picture message from
+      X — Echo can't open this yet"* until S14 lands.
+
+**Touches:** `util/Notifications.kt`, `sms/SmsReceiver.kt`, `sms/MmsReceiver.kt`.
+
+**Done when:** three rapid texts show all three; an OTP is copyable from the shade
+without unlocking; an MMS announces itself.
+
+## S05 · Intents and the composer · `S`
+
+Ledger §II and §III.
+
+- [ ] **`IME_FLAG_NO_PERSONALIZED_LEARNING`** on every composer — chat, recipient
+      field, contact editor, quick-reply editor. The keyboard is the one uncontrolled
+      way out of an app with no `INTERNET`. The lock screen is already safe (in-app
+      keypad, no IME).
+- [ ] **Handle the `sms:` intent.** The manifest accepts `SEND`/`SENDTO`/`sms:` but
+      `MainActivity.onCreate` never reads the intent, so tapping a number in a browser
+      drops you on the inbox. Parse the URI and `EXTRA_TEXT` into a pre-filled
+      `Screen.NewMessage`. Handle `onNewIntent` too — the activity is usually alive.
+- [ ] **Segment counter** in the composer past ~120 characters. Show parts, and
+      account for the encoding flip: one emoji switches to UCS-2 and cuts the segment
+      to 67 characters.
+- [ ] **Clipboard auto-clear** 60s after a copy, if the clip is still Echo's.
+
+**Touches:** `ui/ChatScreen.kt`, `ui/NewMessageScreen.kt`, `ui/ContactsScreen.kt`,
+`ui/SettingsScreen.kt`, `MainActivity.kt`, `util/Clip.kt`.
+
+**Done when:** `adb shell am start -a android.intent.action.SENDTO -d sms:5551234`
+opens a pre-filled composer.
+
+> **Ship `v1.13-echo` here.**
+
+---
+
+# Phase 3 — Storage foundation
+
+Both sessions rewrite every byte of stored data on a live device. Neither starts
+until S02 is verified.
+
+## S06 · Split the store · `L`
+
+Ledger §I. All conversations live as one JSON string under one prefs key, so every
+inbound text, status change and read-flag flip re-encrypts the entire archive.
+
+- [ ] Move to one record per conversation, or a file-backed store. Decide which in
+      this session and write the reasoning into `CLAUDE.md`.
+- [ ] Make the value type able to hold binary — S14 needs it for MMS parts.
+- [ ] Migration from `conversations_v1`, following the shape of the existing
+      `mergeByThreadKey` migration: run once, write back once, never on every launch.
+- [ ] Raise or remove the 2 000-message import cap once writes are cheap.
+- [ ] Tests: migration from a v1 blob, idempotency on second launch, a store with
+      one thread, a store with 5 000 messages.
+
+**Touches:** `data/MessageStore.kt`, `data/SecureStore.kt`, new migration code,
+`app/src/test/`.
+
+**Done when:** the debug install migrates a seeded v1 store with no message lost,
+and a second launch is a no-op.
+
+**Risk:** high. Export from the real install before installing this anywhere near it.
+
+## S07 · The passcode protects the data · `L`
+
+Ledger §II. `MasterKey` is built without `setUserAuthenticationRequired`, so the
+Keystore hands the key to anything running as Echo's UID — the PIN never enters the
+derivation, and its hash lives inside the store the key already opened.
+
+- [ ] PBKDF2 the passcode into a key-encryption key (the 210 000-round helper already
+      exists in `LockState`), use it to unwrap a random data key, hold the data key in
+      memory only while unlocked.
+- [ ] One-shot re-key migration at the next successful PIN entry: decrypt with the old
+      key, re-encrypt with the new. Follow the pattern already used to upgrade legacy
+      single-round SHA-256 PIN hashes.
+- [ ] Handle the change-passcode path — re-wrap the data key, never re-encrypt the data.
+- [ ] Decide what `SmsReceiver` does when a text arrives while locked. This is the
+      real design question of the session: the data key is unavailable, so either
+      queue the ciphertext under a separate write-only key, or accept that arrival
+      requires an unlock. Write the choice into `CLAUDE.md`.
+- [ ] Optionally wrap the whole thing in a Keystore key with
+      `setUserAuthenticationRequired(true)` for hardware attestation on top.
+
+**Done when:** pulling the app's data directory off a rooted debug device yields
+nothing readable without the PIN.
+
+**Risk:** highest in the plan. A failed re-key is an unrecoverable archive. Debug
+install only, with a verified export in hand.
+
+## S08 · Crypto library and build hardening · `M`
+
+Ledger §II.
+
+- [ ] `androidx.security:security-crypto:1.1.0-alpha06` is an unmaintained alpha and
+      the whole archive lives in it. Migrate to Tink directly, or fold encryption into
+      the file store from S06.
+- [ ] Turn on `isMinifyEnabled` with a keep rule for the `kotlinx.serialization` models.
+- [ ] Verify a signed release build installs over the previous one without data loss.
+
+> **Ship `v1.14-echo` here.**
+
+---
+
+# Phase 4 — Control over the inbox
+
+## S09 · Blocking and spam · `M`
+
+Ledger §III.
+
+- [ ] Local blocklist keyed on `PhoneNumbers.key` — the same identity `Pins` uses.
+- [ ] Blocked messages go to a **Spam folder**, not to `/dev/null`. Nothing is lost
+      silently; that is the whole thesis of §I.
+- [ ] Read the system list through `BlockedNumberContract` — available to the default
+      SMS app with no extra permission, so the phone keeps one blocklist.
+- [ ] Block from the inbox long-press sheet and from a thread.
+
+## S10 · Delete stops being a cliff · `M`
+
+Ledger §I and §II.
+
+- [ ] **Undo snackbar**, ~10s, on every delete.
+- [ ] **Recently deleted** bucket, self-emptying after 30 days.
+- [ ] **Retention policy** — auto-delete after 30 days / a year / never, global and
+      per-thread, pinned threads exempt. The most effective privacy control is not
+      holding the data.
+- [ ] **Archive** (out of the inbox, still searchable) and **mute** (silent,
+      still present). Deleting is currently the only way to quiet a thread — on an
+      archive with no undo.
+
+## S11 · Inside a thread · `M`
+
+Ledger §III.
+
+- [ ] Date separators when the day changes between bubbles. `Format.stamp` has the
+      shape of the logic already.
+- [ ] Search within a thread, with jump-to-match.
+- [ ] Forward a message (single and multi-select) into a pre-filled composer.
+- [ ] Message details: exact timestamp, segment count, SIM, delivery time.
+- [ ] Jump to first unread on open; scroll-to-bottom button.
+- [ ] Unread filter chip under the inbox search field.
+
+> **Ship `v1.15-echo` here.**
+
+---
+
+# Phase 5 — Under duress
+
+## S12 · Panic controls · `M`
+
+Ledger §II. The locker resists guessing well and has no answer to coercion.
+
+- [ ] Duress passcode that opens a plausible, empty Echo.
+- [ ] Opt-in wipe after N failed attempts.
+- [ ] Quick-settings tile for "lock now".
+
+## S13 · Per-conversation lock · `M`
+
+- [ ] Mark a thread private: hidden from the inbox and from search, revealed by its
+      own unlock. Biometric prompt, PBKDF2 and normalised-number keying all exist.
+
+> **Ship `v1.16-echo` here.**
+
+---
+
+# Phase 6 — Picture and group messages
+
+Needs S06 (binary in the store). Ledger §IV.
+
+## S14 · Receive MMS · `L`
+
+- [ ] `SmsManager.downloadMultimediaMessage()` hands a content URI to the platform's
+      MmsService, which performs the HTTP in its own process — **the app declares no
+      `INTERNET` permission and gets none.**
+- [ ] Parse the PDU, store parts as binary in the S06 store, render images and text
+      in the thread.
+- [ ] Save an attachment out through `MediaStore` — no permission from API 29.
+- [ ] Be honest in the UI: SMS rides the signalling channel, MMS content transits the
+      carrier's MMSC as a file. That is a different statement than "nothing leaves
+      your phone" — make MMS an explicit opt-in in Settings, off by default.
+
+## S15 · Send MMS · `L`
+
+- [ ] Attachments from the Photo Picker (`PickVisualMedia`) — no media permission on
+      any API level.
+- [ ] Build the PDU, expose it through a `FileProvider`, send with
+      `SmsManager.sendMultimediaMessage()`.
+- [ ] Size limits and downscaling before send.
+
+## S16 · Group threads · `M`
+
+- [ ] Multi-recipient compose currently gives each person a private thread — a
+      defensible choice the copy already explains, but a group reply arrives as an
+      orphan text from a stranger's number. Real group messaging is MMS underneath,
+      so it lands here or not at all.
+
+> **Ship `v1.17-echo` here.**
+
+---
+
+# Phase 7 — Platform fit
+
+## S17 · One contact model · `M`
+
+Ledger §IV. Echo's `Contact` is a name and one number; Vault's `PrivateContact` in
+the same repo has labelled phone lists, emails, a note and a favourite flag.
+
+- [ ] Lift Vault's model into a shared module.
+- [ ] Echo gains multiple numbers per person — the thing that most often breaks name
+      resolution today, since `ContactStore.nameFor` can only match one.
+- [ ] Migration for both apps' stores.
+- [ ] Consider an Echo ↔ Vault bridge: a content provider with
+      `android:protectionLevel="signature"` so only the co-signed sibling can read.
+
+## S18 · Platform integration · `M`
+
+- [ ] **Conversation shortcuts** — `ShortcutManagerCompat` plus `setShortcutId` and
+      `setLocusId`, unlocking Android's Conversations section, priority conversations
+      and bubbles. Make it opt-in per thread: a shortcut puts a name and avatar on the
+      launcher, which is a small privacy trade the user should make deliberately.
+- [ ] **Scheduled send.** `AlarmManager.set()` (inexact) needs no permission; "within
+      a few minutes of 8am" is the right precision. Adds `RECEIVE_BOOT_COMPLETED` so a
+      queued message survives a restart — install-time, no runtime prompt. **This is
+      the only new permission the whole plan adds.** Exact alarms are not worth it.
+- [ ] **Hand `READ_SMS` back.** Echo needs it once, for the history import.
+      `revokeSelfPermissionOnKill()` (API 33+) returns it permanently. Verify on device
+      that delivery is unaffected — `SMS_DELIVER` is gated on the role and
+      `RECEIVE_SMS`, not on provider access — and keep a re-request path for a manual
+      re-import. No messaging app does this.
+
+---
+
+# Phase 8 — Polish
+
+## S19 · Accessibility · `M`
+
+Ledger §V.
+
+- [ ] Copying a code is bound to double-tap, which **is** TalkBack's activate gesture,
+      so it never reaches the app — and the underlined tokens carry no semantics to
+      announce. Expose each token as a custom accessibility action ("Copy code 483920").
+- [ ] Content descriptions on the avatar and unread badge.
+- [ ] 48dp minimum on the keypad and icon buttons.
+- [ ] Check the fixed 11sp timestamps at 200% font scale.
+
+## S20 · Localization · `M`
+
+- [ ] `strings.xml` holds exactly one entry. Sweep whatever the per-session extraction
+      convention has not already caught, then add a second locale to prove it works.
+      `supportsRtl` is already true and the layouts use `AutoMirrored` icons, so only
+      the strings are stuck.
+
+## S21 · Appearance and small things · `M`
+
+- [ ] Light/dark/auto override; message text size; per-thread accent (the avatar
+      gradient palette is already deterministic).
+- [ ] Starred messages and a "Starred" view. SMS carries no channel for reactions, so
+      say plainly that a star is private — a tapback pretending to be delivered is not
+      honest.
+- [ ] Export one conversation as text or PDF through the same SAF picker.
+- [ ] Swipe a row to archive or mark read · "Add to contacts" from an unknown-number
+      thread · empty state in Settings when contacts is empty · local stats view.
+
+> **Ship `v1.18-echo` here.**
+
+---
+
+## The ledger
+
+Check this before adding any permission.
+
+| Permission | Status | Verdict |
+| --- | --- | --- |
+| `RECEIVE_SMS` | Held | Load-bearing. Keep. |
+| `SEND_SMS` | Held | Load-bearing. Keep. |
+| `RECEIVE_MMS` | Held | Required for the default-SMS role. S14 finally justifies it. |
+| `READ_SMS` | Held | Needed once, for the import. Handed back in S18. |
+| `READ_CONTACTS` | Held, optional | Convenience only now `ContactStore` exists. Dropping it entirely is a live option. |
+| `POST_NOTIFICATIONS` | Held | Justified. Keep. |
+| `USE_BIOMETRIC` | Held | Justified. Keep. |
+| `RECEIVE_BOOT_COMPLETED` | **S18 adds** | The only addition in this plan. Install-time, no prompt. |
+| `INTERNET` | Never | The whole product. MMS does not need it — the platform's MmsService does the network. |
+| `READ_PHONE_STATE` | Refuse | Only buys a SIM picker. The receive-side subscription id is free (S03). |
+| `CAMERA` · `READ_MEDIA_IMAGES` | Refuse | The Photo Picker returns a URI with no permission at all. |
+| `WRITE_EXTERNAL_STORAGE` | Refuse | Storage Access Framework, always. This is how export stays free. |
+| `CALL_PHONE` | Refuse | `ACTION_DIAL` instead — Vault already does this correctly. |
+| `WRITE_CONTACTS` | Refuse | Nothing here needs to write to the shared provider. |
+
+Thirty-three of the forty proposals cost nothing. That is what the constraint bought:
+refusing `INTERNET` early forced the architecture into a place where the platform does
+the privileged work and Echo just asks. The rule going forward is not "add no
+permissions" — it is *find the system component that already holds it.*
+
+---
+
+## Parking lot
+
+Anything found mid-session that is out of that session's scope. Move it into a
+session above, or delete it.
+
+- _(empty)_

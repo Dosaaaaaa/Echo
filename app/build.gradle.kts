@@ -43,6 +43,14 @@ android {
     }
 
     buildTypes {
+        // The phone this is developed against runs a real Echo install holding messages
+        // that exist nowhere else. A suffixed applicationId gives the debug build its own
+        // package and its own data directory, so it can be installed alongside the real app
+        // and used as the test rig. src/debug/res relabels it "Echo (debug)" on the launcher.
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             isMinifyEnabled = false
             // Without a keystore the APK would otherwise ship unsigned, and Android

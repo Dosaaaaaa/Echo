@@ -1,0 +1,119 @@
+package com.veil.messages.debug
+
+import com.veil.messages.data.Channel
+import com.veil.messages.data.ContactStore
+import com.veil.messages.data.ImportItem
+import com.veil.messages.data.MessageStore
+
+/**
+ * Developer-only tools, compiled into debug builds only. `src/release` holds a no-op twin
+ * with the same shape, so [com.veil.messages.ui.SettingsScreen] can reference this
+ * unconditionally and the seed code can never ship.
+ *
+ * This exists because the phone Echo is developed against holds real messages that exist
+ * nowhere else. Storage and crypto work is exercised here, on fabricated threads in the
+ * `.debug` install's own data directory, before it goes anywhere near the real one.
+ */
+object DebugTools {
+
+    /** Whether developer tools are available in this build. Constant-folded per build type. */
+    const val ENABLED = true
+
+    private const val MINUTE = 60_000L
+    private const val HOUR = 60 * MINUTE
+    private const val DAY = 24 * HOUR
+
+    /**
+     * Fills the store with fabricated threads. Deliberately not a uniform sample — it carries
+     * the awkward cases the roadmap has to handle, so a feature is tested against them from
+     * the first run rather than discovered by a real message months later:
+     *
+     *  - a one-time code and a bank alert, for the notification copy-code action (S04)
+     *  - an alphanumeric short-code sender, which has no digits to normalise on
+     *  - the same person under two spellings of their number, which the thread-key merge folds
+     *  - a message long enough to be split into several SMS parts, for the segment counter (S05)
+     *  - a thread of 120 messages, so the store rewrite (S06) has something with weight
+     *
+     * Re-running is safe: [MessageStore.importBatch] drops duplicates on body + timestamp +
+     * direction. Returns a short summary for the confirmation toast.
+     */
+    fun seed(): String {
+        val now = System.currentTimeMillis()
+        val items = ArrayList<ImportItem>()
+
+        fun sms(address: String, body: String, ago: Long, incoming: Boolean = true) {
+            items.add(ImportItem(Channel.SMS, address, body, now - ago, incoming))
+        }
+
+        // An ordinary back-and-forth, most recent in the inbox, ending on an unread reply.
+        sms("+919900012345", "are we still on for tomorrow?", 4 * HOUR)
+        sms("+919900012345", "yes — 7pm, same place", 3 * HOUR + 40 * MINUTE, incoming = false)
+        sms("+919900012345", "perfect. i'll book it", 3 * HOUR + 10 * MINUTE)
+        sms("+919900012345", "booked. table for four under my name", 12 * MINUTE)
+
+        // The same person reaching us without a country code. conversationId() keys on the last
+        // ten digits, so this must land in the thread above rather than starting a second one.
+        sms("9900012345", "one more thing — can you bring the charger", 6 * MINUTE)
+
+        // Outgoing-heavy thread, and a send that never landed.
+        sms("+919900067890", "sent you the files", 2 * DAY, incoming = false)
+        sms("+919900067890", "got them, thanks", 2 * DAY - 20 * MINUTE)
+        sms("+919900067890", "let me know if the second one opens", 26 * HOUR, incoming = false)
+
+        // Alphanumeric sender: no digits to normalise, so it keys on the lowercased text.
+        sms("VM-ALERTS", "483920 is your one-time code. It expires in 10 minutes.", 50 * MINUTE)
+        sms("VM-ALERTS", "Your OTP is 771204. Do not share it with anyone.", 30 * MINUTE)
+
+        // A code and a link in one body — the extractor must offer both separately.
+        sms(
+            "HDFC-BK",
+            "Rs.2,450.00 debited from a/c ending 4417 on 28-08-26. Ref 908812334. " +
+                "Not you? Report at hdfcbank.com/report",
+            5 * HOUR
+        )
+
+        // Unknown number — no contact will be seeded for this one, so it renders as digits.
+        sms("+919900055512", "Hi, is this the right number for the flat viewing?", 20 * HOUR)
+
+        // Long enough to be divided into several parts by the sender.
+        sms(
+            "+919900067890",
+            "Reminder about Saturday: the gate code changed to 4471, parking is on the " +
+                "north side only, and the lift is out until Monday so take the stairs at " +
+                "the far end. Bring something warm, the hall gets cold after eight.",
+            3 * DAY
+        )
+
+        // Weight, for the store rewrite. Alternating direction, one every ~11 minutes.
+        repeat(120) { i ->
+            sms(
+                "+919900099999",
+                "message ${i + 1} of 120 in the long thread",
+                (10 * DAY) - (i * 11 * MINUTE),
+                incoming = i % 2 == 0
+            )
+        }
+
+        val added = MessageStore.importBatch(items)
+
+        val contacts = ContactStore.importMany(
+            listOf(
+                "Anaya Rao" to "+919900012345",
+                "Vikram Shet" to "+919900067890",
+                "Long Thread" to "+919900099999"
+            )
+        )
+
+        return "Seeded $added message(s), $contacts contact(s)"
+    }
+
+    /**
+     * Empties the message store. Contacts, pins and the passcode are left alone — this is for
+     * re-running a migration from a clean slate, not for resetting the whole install.
+     */
+    fun wipeMessages(): String {
+        val ids = MessageStore.conversations.value.map { it.id }
+        ids.forEach { MessageStore.deleteConversation(it) }
+        return "Deleted ${ids.size} conversation(s)"
+    }
+}
