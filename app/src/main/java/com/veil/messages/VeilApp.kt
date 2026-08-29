@@ -11,6 +11,7 @@ import com.veil.messages.data.Pins
 import com.veil.messages.data.QuickReplies
 import com.veil.messages.data.SecureStore
 import com.veil.messages.lock.LockState
+import com.veil.messages.util.Clip
 import com.veil.messages.util.Notifications
 
 class VeilApp : Application() {
@@ -30,7 +31,12 @@ class VeilApp : Application() {
         // and re-check on return in case the grace period elapsed while backgrounded.
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStop(owner: LifecycleOwner) = LockState.onBackground()
-            override fun onStart(owner: LifecycleOwner) = LockState.lockIfTimedOut()
+            override fun onStart(owner: LifecycleOwner) {
+                LockState.lockIfTimedOut()
+                // From Android 10 only the foreground app may touch the clipboard, so a copy
+                // whose minute ran out while Echo was away can only be cleared now.
+                Clip.clearIfDue(this@VeilApp)
+            }
         })
     }
 }

@@ -33,6 +33,26 @@ lost history. This release opens the one door that was missing.
     nothing but a tap.
   - Afterwards it tells you exactly what it did: what came back, and what was already here.
 
+- **Your keyboard no longer learns from Echo.** Echo has no network access, but the keyboard
+  drawing on top of it is a different app that does — and by default it studies everything you
+  type, building a personal dictionary that Gboard and SwiftKey both sync to an account. Echo
+  now tells the keyboard not to, everywhere in the app. Most keyboards show a small "incognito"
+  mark while you type. (A keyboard is free to ignore the request; the major ones honour it.)
+
+- **Tapping a phone number now opens Echo properly.** Choosing Echo for a number on a web page,
+  or sharing text to it, opens a composer already filled in — with the recipient, the message,
+  or both. Until now it simply opened the inbox and threw away what you'd tapped.
+
+- **See what a long message will really cost.** As a message approaches the limit the composer
+  shows how much room is left and how many texts it will actually be sent as. Worth watching
+  for the reason it exists: **a single emoji cuts the limit from 160 characters to 70**, so a
+  message that looks like one text can quietly become three.
+
+- **Copied text clears itself.** A code or message you copy is removed from the clipboard after
+  a minute, so it isn't left sitting there for the next app you open. Note the limit: Android
+  only lets the app you're *currently in* touch the clipboard, so if you copy a code and switch
+  straight to another app, Echo can't clear it until you come back.
+
 ### Privacy (unchanged)
 
 - No INTERNET permission, no Google services, no analytics, no cloud, no accounts. The backup

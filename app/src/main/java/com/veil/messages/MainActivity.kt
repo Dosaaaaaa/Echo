@@ -39,6 +39,8 @@ import com.veil.messages.data.SecureStore
 import com.veil.messages.lock.LockState
 import com.veil.messages.sms.SmsImporter
 import com.veil.messages.sms.SmsSender
+import com.veil.messages.util.Clip
+import com.veil.messages.util.ComposeIntent
 import com.veil.messages.util.Contacts
 import com.veil.messages.util.DefaultSms
 import com.veil.messages.ui.ChatScreen
@@ -46,6 +48,7 @@ import com.veil.messages.ui.ContactsScreen
 import com.veil.messages.ui.ConversationListScreen
 import com.veil.messages.ui.LockScreen
 import com.veil.messages.ui.NewMessageScreen
+import com.veil.messages.ui.NoKeyboardLearning
 import com.veil.messages.ui.PermissionScreen
 import com.veil.messages.ui.RestoreConfirmDialog
 import com.veil.messages.ui.RestorePassphraseDialog
@@ -69,14 +72,25 @@ private val SMS_PERMS = arrayOf(
 )
 
 private sealed interface Screen {
-    data object List : Screen
+    /** The inbox. Named Inbox, not List, so it cannot shadow kotlin.collections.List. */
+    data object Inbox : Screen
     data class Chat(val id: String) : Screen
-    data class NewMessage(val address: String? = null) : Screen
+    data class NewMessage(
+        val addresses: List<String> = emptyList(),
+        val body: String? = null
+    ) : Screen
     data object Settings : Screen
     data object Contacts : Screen
 }
 
 class MainActivity : FragmentActivity() {
+
+    /**
+     * A compose target handed to us by another app — a tapped `sms:` link, or text shared to
+     * Echo. Held as state rather than acted on immediately because the locker and the
+     * permission gate both sit in front of the composer; this waits until they are past.
+     */
+    private val pendingCompose = mutableStateOf<ComposeIntent.Target?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,18 +101,44 @@ class MainActivity : FragmentActivity() {
         // matching Vault's posture.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
 
+        pendingCompose.value = composeTargetFrom(intent)
+
         setContent {
             VeilTheme {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    AppRoot(activity = this)
+                // Wraps every text field in the app, so the keyboard is told not to learn
+                // from anything typed into Echo.
+                NoKeyboardLearning {
+                    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        AppRoot(activity = this, pendingCompose = pendingCompose)
+                    }
                 }
             }
         }
     }
+
+    /**
+     * The activity is usually already running when a `sms:` link is tapped, so the intent
+     * arrives here rather than at [onCreate]. Without this the tap would simply bring the
+     * inbox forward and drop the number.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        composeTargetFrom(intent)?.let { pendingCompose.value = it }
+    }
+}
+
+/** Reads a launching intent into a compose target, or null if it carried nothing usable. */
+private fun composeTargetFrom(intent: Intent?): ComposeIntent.Target? {
+    if (intent == null) return null
+    return ComposeIntent.parse(intent.dataString, intent.getStringExtra(Intent.EXTRA_TEXT))
 }
 
 @Composable
-private fun AppRoot(activity: FragmentActivity) {
+private fun AppRoot(
+    activity: FragmentActivity,
+    pendingCompose: MutableState<ComposeIntent.Target?>
+) {
     val locked by LockState.locked.collectAsState()
     val conversations by MessageStore.conversations.collectAsState()
 
@@ -106,7 +146,7 @@ private fun AppRoot(activity: FragmentActivity) {
 
     // A real back stack, so the system back gesture walks back through the app instead of
     // dropping the user out of it. The inbox is the root and is never popped.
-    val backStack = remember { mutableStateListOf<Screen>(Screen.List) }
+    val backStack = remember { mutableStateListOf<Screen>(Screen.Inbox) }
     val screen = backStack.last()
     fun push(s: Screen) { backStack.add(s) }
     fun pop() { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
@@ -311,9 +351,20 @@ private fun AppRoot(activity: FragmentActivity) {
     // falls through to the system, which is the only place leaving the app is intended.
     BackHandler(enabled = backStack.size > 1) { pop() }
 
+    // A tapped sms: link, or text shared to Echo, opens the composer — but only once the
+    // locker and the permission gate are behind us, which is why it waits here as state
+    // rather than being acted on in onCreate.
+    LaunchedEffect(pendingCompose.value) {
+        val target = pendingCompose.value
+        if (target != null) {
+            pendingCompose.value = null
+            push(Screen.NewMessage(target.addresses, target.body))
+        }
+    }
+
     Crossfade(targetState = screen, animationSpec = tween(280), label = "screen") { s ->
         when (s) {
-            is Screen.List -> ConversationListScreen(
+            is Screen.Inbox -> ConversationListScreen(
                 conversations = conversations,
                 onOpen = { push(Screen.Chat(it)) },
                 onCompose = { push(Screen.NewMessage()) },
@@ -370,11 +421,12 @@ private fun AppRoot(activity: FragmentActivity) {
                         replaceTop(Screen.Chat(MessageStore.conversationId(Channel.SMS, addresses.first())))
                     else pop()
                 },
-                initialNumber = s.address
+                initialNumbers = s.addresses,
+                initialBody = s.body
             )
             is Screen.Contacts -> ContactsScreen(
                 onBack = { pop() },
-                onMessage = { number -> push(Screen.NewMessage(number)) }
+                onMessage = { number -> push(Screen.NewMessage(listOf(number))) }
             )
             is Screen.Settings -> SettingsScreen(
                 isDefaultSmsApp = isDefaultSms,

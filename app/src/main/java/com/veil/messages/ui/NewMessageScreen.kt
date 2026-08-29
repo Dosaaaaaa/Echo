@@ -45,14 +45,17 @@ import com.veil.messages.ui.theme.iMessageGreen
 fun NewMessageScreen(
     onBack: () -> Unit,
     onSend: (addresses: List<String>, body: String) -> Unit,
-    initialNumber: String? = null
+    initialNumbers: List<String> = emptyList(),
+    initialBody: String? = null
 ) {
     // Confirmed recipients (chips). Manual typing lives in [number] until it's committed.
     val recipients = remember {
-        mutableStateListOf<String>().apply { initialNumber?.trim()?.takeIf { it.isNotBlank() }?.let { add(it) } }
+        mutableStateListOf<String>().apply {
+            addAll(initialNumbers.map { it.trim() }.filter { it.isNotBlank() }.distinct())
+        }
     }
     var number by remember { mutableStateOf("") }
-    var body by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf(initialBody.orEmpty()) }
     var showPicker by remember { mutableStateOf(false) }
 
     // Everything the message will actually go to: committed chips plus whatever is still

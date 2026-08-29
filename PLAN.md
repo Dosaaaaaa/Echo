@@ -316,28 +316,77 @@ Ledger §III.
 **Done when:** three rapid texts show all three; an OTP is copyable from the shade
 without unlocking; an MMS announces itself.
 
-## S05 · Intents and the composer · `S`
+## S05 · Intents and the composer · `S` — **code complete, needs on-device check**
 
 Ledger §II and §III.
 
-- [ ] **`IME_FLAG_NO_PERSONALIZED_LEARNING`** on every composer — chat, recipient
+- [x] **`IME_FLAG_NO_PERSONALIZED_LEARNING`** on every composer — chat, recipient
       field, contact editor, quick-reply editor. The keyboard is the one uncontrolled
       way out of an app with no `INTERNET`. The lock screen is already safe (in-app
       keypad, no IME).
-- [ ] **Handle the `sms:` intent.** The manifest accepts `SEND`/`SENDTO`/`sms:` but
+- [x] **Handle the `sms:` intent.** The manifest accepts `SEND`/`SENDTO`/`sms:` but
       `MainActivity.onCreate` never reads the intent, so tapping a number in a browser
       drops you on the inbox. Parse the URI and `EXTRA_TEXT` into a pre-filled
       `Screen.NewMessage`. Handle `onNewIntent` too — the activity is usually alive.
-- [ ] **Segment counter** in the composer past ~120 characters. Show parts, and
+- [x] **Segment counter** in the composer past ~120 characters. Show parts, and
       account for the encoding flip: one emoji switches to UCS-2 and cuts the segment
       to 67 characters.
-- [ ] **Clipboard auto-clear** 60s after a copy, if the clip is still Echo's.
+- [x] **Clipboard auto-clear** 60s after a copy, if the clip is still Echo's.
+- [ ] **On-device:** `adb shell am start -a android.intent.action.SENDTO -d sms:5551234`
+      opens a pre-filled composer; the same while Echo is already open (that is the
+      `onNewIntent` path); and the keyboard shows its incognito indicator in a chat.
 
-**Touches:** `ui/ChatScreen.kt`, `ui/NewMessageScreen.kt`, `ui/ContactsScreen.kt`,
-`ui/SettingsScreen.kt`, `MainActivity.kt`, `util/Clip.kt`.
+**Touches:** new `util/SmsLength.kt`, `util/ComposeIntent.kt`, `ui/NoKeyboardLearning.kt`,
+plus `util/Clip.kt`, `ui/ChatScreen.kt`, `ui/NewMessageScreen.kt`, `MainActivity.kt`,
+`VeilApp.kt`.
 
 **Done when:** `adb shell am start -a android.intent.action.SENDTO -d sms:5551234`
 opens a pre-filled composer.
+
+### Decisions taken
+
+- **The IME flag is applied once at the app root, not per field.** Compose offers no
+  way to set `EditorInfo.imeOptions` through `KeyboardOptions` — `PlatformImeOptions`
+  only reaches `privateImeOptions`, which is a vendor string, not this flag. The
+  supported route is `InterceptPlatformTextInput` (experimental, Compose 1.7), which
+  wraps the text-input session and lets the `EditorInfo` be amended. Wrapping the root
+  means a text field added in a later session is covered without anyone remembering.
+  **The flag is advisory** — a keyboard may ignore it, and a hostile one will; it is
+  honoured by the major keyboards, which is the realistic threat.
+- **`Screen.List` was renamed `Screen.Inbox`.** It shadowed `kotlin.collections.List`
+  inside the sealed interface, so `List<String>` there resolved to the screen and
+  would not compile. Renaming beats qualifying `kotlin.collections.List` at each use.
+- **`SmsLength` is hand-rolled rather than `SmsManager.divideMessage`.** The API needs
+  a device, which would put the rule deciding what the user is *charged* beyond reach
+  of a test. Split points match GSM 03.38.
+- **`ComposeIntent` decodes percent-escapes itself.** `URLDecoder` throws on a stray
+  `%` — ordinary in a shared body — and always maps `+` to a space, which silently
+  turns `+919900012345` into ` 919900012345`. Both have tests.
+- **`NewMessageScreen` now takes `initialNumbers: List<String>`**, since an `sms:` URI
+  may carry several recipients and the screen already supported chips.
+
+### Known limit: clipboard auto-clear is best-effort
+
+From Android 10 only the foreground app may read or write the clipboard. So copying a
+code and switching straight to another app to paste it leaves the clip in place —
+Echo cannot reach it. What is covered is the common case: the clear fires after a
+minute while Echo is open, and `Clip.clearIfDue` runs on the way back to the
+foreground for clips whose minute elapsed while away. Documented in `util/Clip.kt`.
+**Nothing can clear a clip while another app is in front**, so this should not be
+described to users as a guarantee.
+
+### Two GSM facts the tests pin, because both were counter-intuitive
+
+- `Ç` is in the 7-bit alphabet and `ç` is **not**, so one lowercase cedilla drags a
+  whole message to UCS-2 and halves the allowance. My first draft of the test assumed
+  otherwise and failed; the code was right.
+- `€` and `{ } [ ] \ ~ | ^` are sendable in 7-bit but cost **two** units each, so they
+  reach the limit at half the rate.
+
+### Verified
+
+72 unit tests pass (25 new), 0 skipped, no compiler warnings. Debug and release build.
+`AndroidManifest.xml` still byte-identical to `main` — **S05 added no permission.**
 
 > **Ship `v1.13-echo` here.**
 

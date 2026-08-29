@@ -58,6 +58,7 @@ import com.veil.messages.ui.theme.SecondaryText
 import com.veil.messages.ui.theme.avatarGradient
 import com.veil.messages.ui.theme.iMessageBlue
 import com.veil.messages.util.Clip
+import com.veil.messages.util.SmsLength
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -251,6 +252,7 @@ fun ChatScreen(
                             }
                         }
                     }
+                    SegmentCounter(draft)
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -409,6 +411,39 @@ fun ChatScreen(
                 }
             },
             dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+/**
+ * How much room is left, and how many messages this will actually be sent as.
+ *
+ * Stays out of the way until it matters — a short reply needs no counter — and appears once
+ * the message is close to a boundary or has already crossed one. The part count is the point:
+ * a text is billed per part, and a single emoji drops the allowance from 160 characters to 70,
+ * which can quietly turn one message into three. When that happens the counter says so, since
+ * "Unicode" is the only explanation for a message splitting far earlier than it looks like it
+ * should.
+ */
+@Composable
+private fun SegmentCounter(draft: String) {
+    val measure = remember(draft) { SmsLength.of(draft) }
+    // Quiet until the message is either near the end of a part or already past one.
+    if (measure.parts == 1 && measure.remaining > 25) return
+
+    val multipart = measure.parts > 1
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp),
+        horizontalArrangement = Arrangement.End
+    ) {
+        Text(
+            buildString {
+                append("${measure.remaining} left")
+                if (multipart) append(" · ${measure.parts} messages")
+                if (measure.unicode && multipart) append(" · Unicode")
+            },
+            fontSize = 11.sp,
+            color = if (multipart) DangerRed else SecondaryText
         )
     }
 }
