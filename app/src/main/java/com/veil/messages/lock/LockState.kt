@@ -71,11 +71,19 @@ object LockState {
     /** Reloads throttle state from storage. Call once after [SecureStore] is ready. */
     fun refreshSecurity() {
         val stored = SecureStore.getString(LOCKOUT_UNTIL_KEY)?.toLongOrNull() ?: 0L
-        // A lockout deadline can never legitimately sit more than the longest cooldown in
-        // the future — anything beyond that means the wall clock moved; don't honour it.
-        _lockoutUntil.value = minOf(stored, System.currentTimeMillis() + MAX_COOLDOWN_MS)
+        _lockoutUntil.value = clampLockout(stored, System.currentTimeMillis())
         _attempts.value = SecureStore.getString(ATTEMPTS_KEY)?.toIntOrNull() ?: 0
     }
+
+    /**
+     * A stored lockout deadline, bounded to something the app could actually have written.
+     *
+     * A deadline can never legitimately sit more than the longest cooldown in the future, so
+     * anything beyond that means the wall clock moved — either the user rolled it back to
+     * escape a cooldown, or forward, leaving a deadline decades away that would lock them out
+     * of their own messages permanently. Both are answered by capping it.
+     */
+    internal fun clampLockout(stored: Long, now: Long): Long = minOf(stored, now + MAX_COOLDOWN_MS)
 
     // --- Auto-lock timeout ---
 
@@ -145,10 +153,10 @@ object LockState {
         SecureStore.remove(LOCKOUT_UNTIL_KEY)
     }
 
-    private const val MAX_COOLDOWN_MS = 15 * 60_000L
+    internal const val MAX_COOLDOWN_MS = 15 * 60_000L
 
     /** Escalating cooldown once the free attempts are used up. */
-    private fun cooldownFor(failCount: Int): Long = when (failCount - FREE_ATTEMPTS) {
+    internal fun cooldownFor(failCount: Int): Long = when (failCount - FREE_ATTEMPTS) {
         in Int.MIN_VALUE..0 -> 0L
         1 -> 30_000L
         2 -> 60_000L
@@ -156,19 +164,19 @@ object LockState {
         else -> MAX_COOLDOWN_MS
     }
 
-    private fun pbkdf2(pin: String, salt: ByteArray): ByteArray {
+    internal fun pbkdf2(pin: String, salt: ByteArray): ByteArray {
         val spec = PBEKeySpec(pin.toCharArray(), salt, PBKDF2_ITERATIONS, PBKDF2_KEY_BITS)
         return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
     }
 
     /** The pre-migration hash, kept only to verify (then upgrade) PINs saved by old builds. */
-    private fun legacyHash(pin: String, salt: ByteArray): ByteArray {
+    internal fun legacyHash(pin: String, salt: ByteArray): ByteArray {
         val md = MessageDigest.getInstance("SHA-256")
         md.update(salt)
         return md.digest(pin.toByteArray())
     }
 
-    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
-    private fun String.fromHex(): ByteArray =
+    internal fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+    internal fun String.fromHex(): ByteArray =
         chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 }

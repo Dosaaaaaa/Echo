@@ -438,6 +438,12 @@ derivation, and its hash lives inside the store the key already opened.
       requires an unlock. Write the choice into `CLAUDE.md`.
 - [ ] Optionally wrap the whole thing in a Keystore key with
       `setUserAuthenticationRequired(true)` for hardware attestation on top.
+- [ ] **Give a corrupt stored hash one answer.** `LockState.fromHex` fails two ways and
+      `verifyPin` guards against neither: invalid characters throw `NumberFormatException`
+      straight out onto the passcode screen — a damaged store becomes a crash loop with no
+      way back in — while an odd number of characters throws nothing and decodes the
+      trailing nibble as a whole byte, so the user is simply told their passcode is wrong
+      forever. Both are pinned in `LockStateTest`. _(found while writing those tests)_
 
 **Done when:** pulling the app's data directory off a rooted debug device yields
 nothing readable without the PIN.
@@ -668,14 +674,17 @@ session above, or delete it.
   → **Documented in the README for now**; removing `USE_FINGERPRINT` still needs an
   API 26–27 device to confirm biometrics keep working, so it stays parked.
 
-- **`androidx.navigation:navigation-compose:2.8.5` is declared and never used** —
-  `MainActivity` hand-rolls its back stack. Either adopt it deliberately or drop the
-  dependency; don't half-migrate. _(noted in `CLAUDE.md`, found in S00)_
+- ~~**`androidx.navigation:navigation-compose:2.8.5` is declared and never used**~~ —
+  **dropped.** `MainActivity` hand-rolls its back stack and nothing imported the library,
+  so the choice was between adopting it and removing it; removing it is the smaller,
+  reversible one. _(found in S00, closed in `chore/pin-lock-behaviour`)_
 
 - **Lint has never been run here.** `abortOnError = false` and `checkReleaseBuilds =
   false`, and `:app:lintDebug` cannot resolve its androidTest classpath offline. Run it
   once from a networked machine — it is the cheapest source of findings left.
 
-- **Untested pure logic**: `PhoneNumbers` and `Format` have no direct tests, and
-  `LockState`'s cooldown escalation and clock-tamper clamp have none. Worth pinning
-  `LockState`'s current behaviour **before S07 rewrites it**, not after.
+- **Untested pure logic**: `Format` still has no direct tests. `PhoneNumbers` and
+  `LockState` now do — 26 cases pinning who counts as the same person, and the KDF,
+  legacy hash, hex encoding, cooldown schedule and clock-tamper clamp, written
+  **before S07 rewrites the locker** rather than after.
+  _(closed for those two in `chore/pin-lock-behaviour`)_
