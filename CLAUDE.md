@@ -44,7 +44,9 @@ Consequences, non-negotiable:
   *Echo (debug)*, with its own data directory.
 - **Seed fake data first.** Settings ▸ Developer ▸ *Seed demo data* (debug builds
   only). Anything touching storage or crypto gets exercised there before it goes
-  anywhere near the real install.
+  anywhere near the real install. A debug build also skips the one-time import of
+  the phone's SMS history (`DebugTools.IMPORTS_PHONE_SMS`), so the rig stays
+  fabricated — Settings ▸ *Import existing texts* still runs it by hand.
 - **Do not make the debug build the default SMS app.** It would take the role from
   the real Echo, and incoming texts would land in the debug store instead.
 - **Never drive the real install's UI by screen coordinates.**

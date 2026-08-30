@@ -12,6 +12,9 @@ object DebugTools {
 
     const val ENABLED = false
 
+    /** Release builds do import the phone's history — that is how a new install is populated. */
+    const val IMPORTS_PHONE_SMS = true
+
     fun seed(): String = ""
 
     fun wipeMessages(): String = ""

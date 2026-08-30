@@ -36,6 +36,7 @@ import com.veil.messages.data.Drafts
 import com.veil.messages.data.MessageStore
 import com.veil.messages.data.Pins
 import com.veil.messages.data.SecureStore
+import com.veil.messages.debug.DebugTools
 import com.veil.messages.lock.LockState
 import com.veil.messages.sms.SmsImporter
 import com.veil.messages.sms.SmsSender
@@ -317,9 +318,10 @@ private fun AppRoot(
         return
     }
 
-    // One-time import of the phone's existing SMS history after access is granted.
+    // One-time import of the phone's existing SMS history after access is granted. Skipped in
+    // debug builds, which are meant to hold seeded threads and nothing real — see DebugTools.
     LaunchedEffect(Unit) {
-        if (SecureStore.getString(IMPORTED_FLAG) == null) {
+        if (DebugTools.IMPORTS_PHONE_SMS && SecureStore.getString(IMPORTED_FLAG) == null) {
             SecureStore.putString(IMPORTED_FLAG, "1")
             SmsImporter.importExisting(activity)
         }

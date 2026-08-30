@@ -48,6 +48,12 @@ ships there is no restore path, so:
   `app_name` for the debug source set. A `resValue` was rejected: it collides with
   the `strings.xml` entry and, being generated, could never be translated in S20.
 - Seed fake data with **Settings ▸ Developer ▸ Seed demo data** (debug builds only).
+- **A debug build does not import the phone's SMS history.** `DebugTools.IMPORTS_PHONE_SMS`
+  is false there, so the one-time import in `MainActivity` is skipped and the debug install
+  starts empty. Without it the rig would fill itself with 2 000 of the phone's 8 375 real
+  texts the first time permissions were granted — in the very store that export, restore and
+  the S07 re-key are tested against. Settings ▸ *Import existing texts* still runs it by hand
+  if the importer itself is what you are testing.
 - Verify every storage or crypto change on the debug install with seeded data first.
 - **Do not make the debug build the default SMS app** — it would take the role from
   the real Echo and incoming texts would land in the debug store.
@@ -125,6 +131,10 @@ plumbing, S03 and S05 are each an afternoon and immediately visible.
 - `app/src/debug/java/.../debug/DebugTools.kt` — the seed, plus a message wipe.
 - `app/src/release/java/.../debug/DebugTools.kt` — a no-op twin with `ENABLED = false`,
   so `SettingsScreen` can call it unconditionally and the seed cannot ship.
+- `DebugTools.IMPORTS_PHONE_SMS` — false in debug, true in release, gating the one-time
+  system-SMS import. **Added later, on the first run of the rig against a real phone**: the
+  debug install was about to swallow 2 000 of the 8 375 texts in the system provider, which
+  is precisely the thing the rig exists to prevent. Same twin-object pattern as `ENABLED`.
 - `ui/SettingsScreen.kt` — a Developer group behind `DebugTools.ENABLED`.
 
 **Verified:** debug manifest is `com.veil.messages.debug` and release is
@@ -154,7 +164,7 @@ thread so the store rewrite (S06) has something with weight.
 
 # Phase 1 — Safety net
 
-## S01 · Encrypted export · `M` — **code complete, needs on-device check**
+## S01 · Encrypted export · `M` — **done**
 
 Ledger §I. The archive currently has one copy and no exit.
 
@@ -168,7 +178,7 @@ Ledger §I. The archive currently has one copy and no exit.
 - [x] Settings row under a new "Backup" group. Warn plainly that losing the
       passphrase means losing the file.
 - [x] Unit test: encode → decode round-trips every store type without loss.
-- [ ] **On-device:** export from the debug install with seeded data, confirm the file
+- [x] **On-device:** export from the debug install with seeded data, confirm the file
       lands where chosen and the locker does not re-prompt on return.
 
 **Touches:** new `data/Backup.kt`, new `test/.../BackupTest.kt`, `ui/SettingsScreen.kt`,
@@ -207,11 +217,29 @@ changing it; `decode` refuses anything newer than it understands rather than gue
 
 34 unit tests pass (12 new), 0 skipped. Debug and release both build.
 `AndroidManifest.xml` is byte-identical to `main` — **the export added no permission.**
+
+**On device** (Moto edge 50 fusion, Android 16, `com.veil.messages.debug` beside the real
+install, 133 seeded messages): the file lands in Downloads under the offered name
+`echo-backup-2026-08-30.echobak`, 39 508 bytes, and **the locker does not re-prompt** on the
+way back from the picker — `beginTrustedExcursion` holds across `ACTION_CREATE_DOCUMENT`.
+
+The file was then **decrypted on a laptop with nothing but the documented format and the
+passphrase** — PBKDF2-HMAC-SHA256 at 210 000 rounds over the header's salt, AES-256-GCM with
+the header's nonce, `echo-backup:v1` as AAD — and it opened. That is the property the whole
+session is for: the archive is recoverable without Echo, so a backup is not a bet on this app
+still existing. Contents matched the store exactly (6 threads / 133 messages / 3 contacts /
+5 quick replies / 1 draft), and two exports of identical data carried **different salt and
+nonce**, as the format requires.
+
+Grepping the raw file for `charger`, `771204`, `Anaya`, `hdfcbank`, `9900012345` and the draft
+text returns nothing — the payload really is opaque — and so does grepping for `pin_hash`,
+`pin_salt`, `passcode` and `veil_pin`, which is the on-device half of the "the passcode is
+never exported" decision the unit test already pins.
 (The merged manifest also lists `USE_FINGERPRINT` and
 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; both are injected by `androidx.biometric`
 and `androidx.core` respectively and pre-date this work — see Parking lot.)
 
-## S02 · Restore · `M` — **code complete, needs on-device check**
+## S02 · Restore · `M` — **done**
 
 - [x] Read through `ACTION_OPEN_DOCUMENT`; wrong passphrase fails with a clear message,
       not a crash.
@@ -221,7 +249,7 @@ and `androidx.core` respectively and pre-date this work — see Parking lot.)
 - [x] Refuse a file whose format version is newer than the build understands.
 - [x] Unit tests: merge into an empty store, merge into a populated store, wrong
       passphrase, truncated file, future format version.
-- [ ] **On-device:** on the debug install — seed, export, wipe messages, restore, and
+- [x] **On-device:** on the debug install — seed, export, wipe messages, restore, and
       confirm the threads come back. Then restore the same file again and confirm it
       reports that nothing changed.
 
@@ -267,6 +295,26 @@ notice it's the wrong backup before the one write in Echo that has no undo.
 
 47 unit tests pass (13 new), 0 skipped. Debug and release both build.
 `AndroidManifest.xml` still byte-identical to `main` — **restore added no permission.**
+
+**On device:** seed → export → *Delete all messages* → restore. All six threads came back,
+the draft with them. Then the same file was restored a second time.
+
+The evidence that the restore was *exact* rather than merely plausible is an export taken
+afterwards: decrypted on the laptop, its payload is **identical to the pre-wipe export** —
+same 6 threads, same 133 messages, same 3 contacts, 5 quick replies and 1 draft, once
+`exportedAt` and the regenerated message ids are set aside. So the round trip loses nothing,
+and the second restore added nothing, which is the merge being idempotent rather than the
+summary claiming it.
+
+Three failure paths were walked on the device too, none of which crashed:
+
+| Given | What happened |
+| --- | --- |
+| Wrong passphrase | *"Wrong passphrase, or the file has been altered."* inline, prompt stays open |
+| Header edited to `"version": 2` | Refused **before** the passphrase was asked for — `peek()` doing its job |
+| A text file renamed `.echobak` | Same: rejected at the picker, no prompt |
+
+The store was re-checked after each and was untouched.
 
 ---
 
@@ -316,7 +364,7 @@ Ledger §III.
 **Done when:** three rapid texts show all three; an OTP is copyable from the shade
 without unlocking; an MMS announces itself.
 
-## S05 · Intents and the composer · `S` — **code complete, needs on-device check**
+## S05 · Intents and the composer · `S` — **done**
 
 Ledger §II and §III.
 
@@ -332,7 +380,7 @@ Ledger §II and §III.
       account for the encoding flip: one emoji switches to UCS-2 and cuts the segment
       to 67 characters.
 - [x] **Clipboard auto-clear** 60s after a copy, if the clip is still Echo's.
-- [ ] **On-device:** `adb shell am start -a android.intent.action.SENDTO -d sms:5551234`
+- [x] **On-device:** `adb shell am start -a android.intent.action.SENDTO -d sms:5551234`
       opens a pre-filled composer; the same while Echo is already open (that is the
       `onNewIntent` path); and the keyboard shows its incognito indicator in a chat.
 
@@ -387,6 +435,27 @@ described to users as a guarantee.
 
 72 unit tests pass (25 new), 0 skipped, no compiler warnings. Debug and release build.
 `AndroidManifest.xml` still byte-identical to `main` — **S05 added no permission.**
+
+**On device**, with the intent aimed at the debug package explicitly so it could not land on
+the real install (`cmd package query-activities` confirms the debug manifest does resolve
+`SENDTO sms:` on its own):
+
+- **Cold start** — `am start -a android.intent.action.SENDTO -d sms:5551234` on a stopped
+  process shows the passcode screen, and the composer opens pre-filled *after* unlocking. The
+  target really does wait behind the locker rather than being dropped.
+- **Warm start** — the same while the inbox is open goes straight to a pre-filled composer.
+  That is `onNewIntent`, which is the path a tapped link actually takes.
+- **Both `ComposeIntent` decisions held.** `sms:+919900012345?body=…` kept its **`+`** — it did
+  not become a space, which is what `URLDecoder` would have done — and resolved to the seeded
+  contact. The body `Meet%20at%207%20%E2%80%94%20100%25%20sure%20100%` came through as
+  `Meet at 7 — 100% sure 100%`: escapes decoded, and **the stray trailing `%` did not throw.**
+- **The IME flag is really on the wire.** `dumpsys input_method` reports `imeOptions=0x43000000`
+  for the message composer and `0x3000006` for the phone field — both carry `0x01000000`,
+  `IME_FLAG_NO_PERSONALIZED_LEARNING`. Two different field types confirm what the root wrap is
+  supposed to guarantee: it is structural, not per-field.
+- **The segment counter appears where the code says**, not where the plan said. It stays quiet
+  until `parts > 1 || remaining <= 25`, so at 137 characters it reads *"23 left"* — correct for
+  GSM 7-bit's 160. The plan's "past ~120 characters" was approximate; the real threshold is 135.
 
 > **Ship `v1.13-echo` here.**
 

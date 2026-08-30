@@ -19,6 +19,21 @@ object DebugTools {
     /** Whether developer tools are available in this build. Constant-folded per build type. */
     const val ENABLED = true
 
+    /**
+     * Whether this build performs the one-time import of the phone's existing SMS history.
+     *
+     * **False here on purpose.** The rig exists so that storage and crypto work never meets a
+     * real message, and the import would hand the debug install a copy of the phone's whole
+     * history the first time permissions are granted — thousands of real texts, in the very
+     * store that export, restore and the S07 re-key are about to be tested against. The seed
+     * below is what this install is meant to hold.
+     *
+     * The importer is still reachable by hand from Settings ▸ *Import existing texts*, which
+     * is where to exercise it. Flipping this to true works too — nothing records that the
+     * import was skipped, so it simply runs on the next launch.
+     */
+    const val IMPORTS_PHONE_SMS = false
+
     private const val MINUTE = 60_000L
     private const val HOUR = 60 * MINUTE
     private const val DAY = 24 * HOUR
