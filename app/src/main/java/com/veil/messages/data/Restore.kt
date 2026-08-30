@@ -102,6 +102,13 @@ object Restore {
      * restored message lands in the thread it came from even if the phone spells that
      * person's number differently — the same identity rule the rest of the app uses.
      * Delivery state and the read flag ride along, which is why [ImportItem] carries them.
+     *
+     * **The subscription id deliberately does not.** It names a SIM slot on the phone that
+     * wrote the file, and the platform reassigns those — a different handset, or the same one
+     * after a SIM was taken out and put back, gives the same number a different id. Carried
+     * across, it would send replies down a line the user never chose, or one that no longer
+     * exists. A restored thread starts with no SIM recorded and picks one up again from the
+     * next message that actually arrives.
      */
     internal fun toImportItems(conversations: List<Conversation>): List<ImportItem> =
         conversations.flatMap { convo ->

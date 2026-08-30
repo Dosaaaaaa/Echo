@@ -97,8 +97,16 @@ object MessageStore {
         channel.name + ":" + PhoneNumbers.key(address)
 
     /** Records an inbound message (SMS), creating the thread if needed. Arrives unread. */
-    fun addIncoming(channel: Channel, address: String, body: String, timestamp: Long) =
-        append(channel, address, body, timestamp, incoming = true, status = MsgStatus.NONE, read = false)
+    fun addIncoming(
+        channel: Channel,
+        address: String,
+        body: String,
+        timestamp: Long,
+        subscriptionId: Int = NO_SUBSCRIPTION
+    ) = append(
+        channel, address, body, timestamp,
+        incoming = true, status = MsgStatus.NONE, read = false, subscriptionId = subscriptionId
+    )
 
     /** Records an outgoing message into an existing thread. Returns the new message id. */
     fun addOutgoing(conversationId: String, body: String, status: MsgStatus = MsgStatus.NONE): String? {
@@ -107,8 +115,22 @@ object MessageStore {
     }
 
     /** Records an outgoing message to an address, creating the thread if needed. Returns the message id. */
-    fun addOutgoing(channel: Channel, address: String, body: String, status: MsgStatus): String =
-        append(channel, address, body, System.currentTimeMillis(), incoming = false, status = status)
+    fun addOutgoing(
+        channel: Channel,
+        address: String,
+        body: String,
+        status: MsgStatus,
+        subscriptionId: Int = NO_SUBSCRIPTION
+    ): String = append(
+        channel, address, body, System.currentTimeMillis(),
+        incoming = false, status = status, subscriptionId = subscriptionId
+    )
+
+    /** The message with this id, wherever it lives. Used by the send pipeline to retry one. */
+    fun message(messageId: String): Message? =
+        _conversations.value.firstNotNullOfOrNull { convo ->
+            convo.messages.firstOrNull { it.id == messageId }
+        }
 
     /**
      * Bulk-imports many messages in a single pass, persisting only once at the end.
@@ -216,25 +238,53 @@ object MessageStore {
         }
     }
 
-    /** Updates the delivery status of a single message (used by the SMS send pipeline). */
-    fun updateStatus(messageId: String, status: MsgStatus) {
+    /**
+     * Records what the radio just said about a message, without ever walking its state
+     * backwards. Called once per part per report, from [com.veil.messages.sms.SmsStatusReceiver].
+     *
+     * See [nextStatus] for why this is not a plain assignment.
+     */
+    fun advanceStatus(messageId: String, reported: MsgStatus) {
         synchronized(lock) {
             val current = _conversations.value
             var changed = false
             val updated = current.map { convo ->
                 val idx = convo.messages.indexOfFirst { it.id == messageId }
-                if (idx >= 0) {
-                    changed = true
-                    val msgs = convo.messages.toMutableList()
-                    msgs[idx] = msgs[idx].copy(status = status)
-                    convo.copy(messages = msgs)
-                } else convo
+                if (idx < 0) return@map convo
+                val next = nextStatus(convo.messages[idx].status, reported)
+                if (next == convo.messages[idx].status) return@map convo
+                changed = true
+                val msgs = convo.messages.toMutableList()
+                msgs[idx] = msgs[idx].copy(status = next)
+                convo.copy(messages = msgs)
             }
             if (changed) {
                 _conversations.value = updated
                 persist(updated)
             }
         }
+    }
+
+    /**
+     * Which state a message ends up in when the radio reports [reported] about a message
+     * currently showing [current].
+     *
+     * A long message is sent as several parts and each one reports separately, twice — once
+     * when it leaves the phone and again when the recipient's handset acknowledges it. Those
+     * eight or so broadcasts arrive in whatever order the network hands them over, so simply
+     * assigning the newest one lets part three's "sent" overwrite part one's "delivered", and
+     * the bubble flickers backwards. Hence:
+     *
+     *  - **A failure anywhere wins.** One part that never arrived means the message the
+     *    recipient can read is not the message that was typed. Saying "Sent" would be a lie.
+     *  - **A retry wins too.** [MsgStatus.SENDING] is only ever reported by the user pressing
+     *    resend, which deliberately starts the story over — including out of Failed.
+     *  - **Otherwise the state only ever moves forward** along the enum's order.
+     */
+    internal fun nextStatus(current: MsgStatus, reported: MsgStatus): MsgStatus = when {
+        reported == MsgStatus.SENDING -> MsgStatus.SENDING
+        reported == MsgStatus.FAILED || current == MsgStatus.FAILED -> MsgStatus.FAILED
+        else -> maxOf(current, reported)
     }
 
     /**
@@ -272,6 +322,19 @@ object MessageStore {
     }
 
     /**
+     * The SIM a reply to [address] should go out on. Used by the notification's reply field,
+     * where the sender's number is all we have. Same fallback as [markReadForAddress]: an exact
+     * thread first, then any thread that resolves to the same person.
+     */
+    fun replySubscriptionIdFor(channel: Channel, address: String): Int {
+        val convo = conversation(conversationId(channel, address))
+            ?: _conversations.value.firstOrNull {
+                it.channel == channel && PhoneNumbers.matches(it.title, address)
+            }
+        return convo?.replySubscriptionId ?: NO_SUBSCRIPTION
+    }
+
+    /**
      * Marks a thread as unread by un-reading its most recent incoming message, so the
      * blue dot reappears. No-op if the thread has no incoming messages. Returns true if changed.
      */
@@ -299,7 +362,8 @@ object MessageStore {
         timestamp: Long,
         incoming: Boolean,
         status: MsgStatus,
-        read: Boolean = true
+        read: Boolean = true,
+        subscriptionId: Int = NO_SUBSCRIPTION
     ): String {
         synchronized(lock) {
             val id = conversationId(channel, address)
@@ -311,7 +375,8 @@ object MessageStore {
                 incoming = incoming,
                 channel = channel,
                 status = status,
-                read = read
+                read = read,
+                subscriptionId = subscriptionId
             )
             val current = _conversations.value
             val idx = current.indexOfFirst { it.id == id }

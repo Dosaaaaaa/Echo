@@ -23,7 +23,8 @@ class RestoreTest {
         timestamp: Long,
         incoming: Boolean = true,
         status: MsgStatus = MsgStatus.NONE,
-        read: Boolean = true
+        read: Boolean = true,
+        subscriptionId: Int = NO_SUBSCRIPTION
     ) = Message(
         id = "$convoId-$body-$timestamp",
         conversationId = convoId,
@@ -32,7 +33,8 @@ class RestoreTest {
         incoming = incoming,
         channel = Channel.SMS,
         status = status,
-        read = read
+        read = read,
+        subscriptionId = subscriptionId
     )
 
     private fun convo(title: String, vararg messages: Message): Conversation =
@@ -142,6 +144,25 @@ class RestoreTest {
             MsgStatus.FAILED, restored.messages.first { !it.incoming }.status
         )
         assertEquals("the unread badge must survive", 1, restored.unreadCount)
+    }
+
+    @Test
+    fun `the SIM a message arrived on is deliberately left behind`() {
+        // A subscription id names a SIM slot on the phone that wrote the file, and the platform
+        // reassigns those — a different handset, or the same one after the SIM was reseated,
+        // gives that number a different id. Carried across, it would send replies down a line
+        // the user never chose, or one that isn't there any more.
+        val id = MessageStore.conversationId(Channel.SMS, "+919900012345")
+        val backup = backupOf(convo("+919900012345", msg(id, "on SIM two", 100, subscriptionId = 2)))
+
+        val restored = MessageStore.mergeImports(emptyList(), Restore.toImportItems(backup))
+            .conversations.single()
+
+        assertEquals(NO_SUBSCRIPTION, restored.messages.single().subscriptionId)
+        assertEquals(
+            "so the thread falls back to the default line until a real message arrives",
+            NO_SUBSCRIPTION, restored.replySubscriptionId
+        )
     }
 
     @Test

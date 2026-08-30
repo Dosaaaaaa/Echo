@@ -1,9 +1,16 @@
 package com.veil.messages.debug
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import com.veil.messages.data.Channel
 import com.veil.messages.data.ContactStore
 import com.veil.messages.data.ImportItem
 import com.veil.messages.data.MessageStore
+import com.veil.messages.data.MsgStatus
+import com.veil.messages.sms.SmsStatusReceiver
 
 /**
  * Developer-only tools, compiled into debug builds only. `src/release` holds a no-op twin
@@ -56,8 +63,14 @@ object DebugTools {
         val now = System.currentTimeMillis()
         val items = ArrayList<ImportItem>()
 
-        fun sms(address: String, body: String, ago: Long, incoming: Boolean = true) {
-            items.add(ImportItem(Channel.SMS, address, body, now - ago, incoming))
+        fun sms(
+            address: String,
+            body: String,
+            ago: Long,
+            incoming: Boolean = true,
+            status: MsgStatus? = null
+        ) {
+            items.add(ImportItem(Channel.SMS, address, body, now - ago, incoming, status))
         }
 
         // An ordinary back-and-forth, most recent in the inbox, ending on an unread reply.
@@ -70,10 +83,15 @@ object DebugTools {
         // ten digits, so this must land in the thread above rather than starting a second one.
         sms("9900012345", "one more thing — can you bring the charger", 6 * MINUTE)
 
-        // Outgoing-heavy thread, and a send that never landed.
+        // Outgoing-heavy thread, and a send that never landed. The failed one has to be spelled
+        // out: an ImportItem with no status is assumed sent, since that is what the system-SMS
+        // importer means by an outgoing message. Without it the rig has nothing to press Resend on.
         sms("+919900067890", "sent you the files", 2 * DAY, incoming = false)
         sms("+919900067890", "got them, thanks", 2 * DAY - 20 * MINUTE)
-        sms("+919900067890", "let me know if the second one opens", 26 * HOUR, incoming = false)
+        sms(
+            "+919900067890", "let me know if the second one opens", 26 * HOUR,
+            incoming = false, status = MsgStatus.FAILED
+        )
 
         // Alphanumeric sender: no digits to normalise, so it keys on the lowercased text.
         sms("VM-ALERTS", "483920 is your one-time code. It expires in 10 minutes.", 50 * MINUTE)
@@ -120,6 +138,48 @@ object DebugTools {
         )
 
         return "Seeded $added message(s), $contacts contact(s)"
+    }
+
+    /**
+     * Walks the newest message you sent back through the radio's reports — leaves the phone,
+     * then arrives — without a radio.
+     *
+     * The reports are the one part of sending that cannot be seen from a unit test and cannot
+     * be tried on the rig for free: a real one costs a real text, and on this phone that text
+     * would land in the *real* Echo, in the archive the whole rig exists to keep away from.
+     * So this broadcasts the same intents the platform does, to the same manifest receiver, by
+     * the same route — only the network is missing.
+     *
+     * `sendOrderedBroadcast` rather than `sendBroadcast` because the result code carries the
+     * answer: a plain broadcast arrives with code 0, which the receiver correctly reads as a
+     * failure. That is what `PendingIntent.send` does with its own code, and it has to match.
+     *
+     * The delivery half arrives with no PDU, so it exercises the receiver's fallback rather
+     * than a parsed status report — [com.veil.messages.sms.DeliveryReport] covers the codes.
+     */
+    fun replayReports(context: Context): String {
+        val message = MessageStore.conversations.value
+            .flatMap { it.messages }
+            .filter { !it.incoming && it.channel == Channel.SMS }
+            .maxByOrNull { it.timestamp }
+            ?: return "Nothing sent to replay — seed first"
+
+        fun report(action: String) {
+            val intent = Intent(context.applicationContext, SmsStatusReceiver::class.java).apply {
+                setAction(action)
+                putExtra(SmsStatusReceiver.EXTRA_MESSAGE_ID, message.id)
+                putExtra(SmsStatusReceiver.EXTRA_PART, 0)
+                putExtra(SmsStatusReceiver.EXTRA_PART_COUNT, 1)
+            }
+            context.sendOrderedBroadcast(intent, null, null, null, Activity.RESULT_OK, null, null)
+        }
+
+        MessageStore.advanceStatus(message.id, MsgStatus.SENDING)
+        report(SmsStatusReceiver.ACTION_SENT)
+        // Spaced out so the label can actually be watched moving Sending → Sent → Delivered.
+        Handler(Looper.getMainLooper()).postDelayed({ report(SmsStatusReceiver.ACTION_DELIVERED) }, 1_500)
+
+        return "Replaying reports for \"" + message.body.take(28) + "\""
     }
 
     /**

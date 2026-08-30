@@ -197,6 +197,14 @@ fun SettingsScreen(
                     )
                     RowDivider()
                     ActionRow(
+                        icon = Icons.Filled.BugReport, iconTint = SecondaryText,
+                        title = "Replay send reports",
+                        subtitle = "Walks the newest message you sent through Sent and then " +
+                            "Delivered, using the same broadcasts the radio sends — without a radio.",
+                        onClick = { toast(DebugTools.replayReports(context)) }
+                    )
+                    RowDivider()
+                    ActionRow(
                         icon = Icons.Filled.DeleteSweep, iconTint = DangerRed,
                         title = "Delete all messages",
                         subtitle = "Empties the message store so a migration can be re-run from " +

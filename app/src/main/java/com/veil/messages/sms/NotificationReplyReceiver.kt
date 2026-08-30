@@ -35,7 +35,12 @@ class NotificationReplyReceiver : BroadcastReceiver() {
         MessageStore.load()
         QuickReplies.refresh()
 
-        SmsSender.send(context, address, text)
+        // Answer on the line it arrived on — on a dual-SIM phone the other one reaches the
+        // recipient from a number they don't recognise, and bills the wrong plan.
+        SmsSender.send(
+            context, address, text,
+            MessageStore.replySubscriptionIdFor(Channel.SMS, address)
+        )
 
         // Answering a text means you've seen it — don't leave the thread badged as unread.
         MessageStore.markReadForAddress(Channel.SMS, address)

@@ -1,3 +1,18 @@
 <resources>
     <string name="app_name">Echo</string>
+
+    <!-- What a message you sent is doing. Shown after the time on the last bubble of a run;
+         see msg_time_with_status for how the two are joined. -->
+    <string name="msg_status_sending">Sending…</string>
+    <string name="msg_status_sent">Sent</string>
+    <string name="msg_status_delivered">Delivered</string>
+    <string name="msg_status_failed">Not delivered</string>
+
+    <!-- 1: the time the message was sent. 2: one of the msg_status_* strings above. -->
+    <string name="msg_time_with_status">%1$s · %2$s</string>
+
+    <!-- Sending a failed message again. -->
+    <string name="msg_resend">Send again</string>
+    <string name="msg_resend_hint">Tap to send again</string>
+    <string name="msg_resending">Sending again…</string>
 </resources>

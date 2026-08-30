@@ -6,6 +6,10 @@ Until now, the messages in Echo had exactly one copy. Backups are off, nothing i
 the phone's own SMS log, and there was no way to get anything out — so a lost phone meant a
 lost history. This release opens the one door that was missing.
 
+The other half of it is about sending being honest. *Sent* only ever meant a message left
+your phone; now Echo can tell you it arrived, tell you plainly when it didn't, and let you
+try again.
+
 ### New
 
 - **Encrypted backup.** Settings ▸ Backup ▸ **Export encrypted backup** writes your messages,
@@ -48,6 +52,25 @@ lost history. This release opens the one door that was missing.
   for the reason it exists: **a single emoji cuts the limit from 160 characters to 70**, so a
   message that looks like one text can quietly become three.
 
+- **You can see when a message actually arrived.** A text you send now says *Delivered*
+  once the other phone has acknowledged it — not just *Sent*, which only ever meant it left
+  your phone. This comes from the network's own delivery report, so it is the other handset
+  saying so rather than Echo guessing. Not every carrier returns one; when yours doesn't, a
+  message simply stays at *Sent* as before.
+
+- **A message that didn't go says so, and can be sent again.** *Failed* is now *Not
+  delivered*, and underneath it Echo offers **Tap to send again**. The same thing is in the
+  long-press menu as **Send again**, and it appears only on a message that really didn't
+  go — never on one that did. Sending it again reuses the same message rather than adding a
+  second copy to the conversation, so a retry doesn't clutter the thread.
+
+- **Replies go out on the SIM the conversation came in on.** On a phone with two SIMs,
+  answering on the wrong one reaches the other person from a number they don't recognise and
+  bills the wrong plan. Echo now notices which line a text arrived on and answers on it —
+  including from the notification shade. It costs no new permission: asking Android which
+  SIMs the phone has would need one, but the message Echo was just handed already says which
+  line it came down, and that is all this needs.
+
 - **Copied text clears itself.** A code or message you copy is removed from the clipboard after
   a minute, so it isn't left sitting there for the next app you open. Note the limit: Android
   only lets the app you're *currently in* touch the clipboard, so if you copy a code and switch
@@ -57,8 +80,10 @@ lost history. This release opens the one door that was missing.
 
 - No INTERNET permission, no Google services, no analytics, no cloud, no accounts. The backup
   goes exactly where you put it and nowhere else.
-- **No new permissions.** The file is written through Android's own document picker, which
-  hands Echo access to that single file and nothing more.
+- **No new permissions, for any of this.** The file is written through Android's own document
+  picker, which hands Echo access to that single file and nothing more. Delivery reports come
+  back from the radio. And answering on the right SIM uses the line named on the message that
+  arrived — Echo still cannot ask the phone what SIMs it has, and does not want to.
 
 ---
 

@@ -389,7 +389,10 @@ private fun AppRoot(
                     onSend = { body ->
                         if (convo != null) {
                             Drafts.clear(s.id)
-                            if (convo.channel == Channel.SMS) SmsSender.send(activity, convo.title, body)
+                            // Replies go out on the line the thread came in on; on a
+                            // single-SIM phone that is the default, as before.
+                            if (convo.channel == Channel.SMS)
+                                SmsSender.send(activity, convo.title, body, convo.replySubscriptionId)
                             else MessageStore.addOutgoing(s.id, body)
                         }
                     },
@@ -409,7 +412,8 @@ private fun AppRoot(
                         // If this was the last message, the thread is gone — back out of it.
                         MessageStore.deleteMessage(s.id, messageId)
                         if (MessageStore.conversation(s.id) == null) pop()
-                    }
+                    },
+                    onResend = { SmsSender.resend(activity, it) }
                 )
             }
             is Screen.NewMessage -> NewMessageScreen(

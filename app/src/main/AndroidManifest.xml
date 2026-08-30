@@ -87,6 +87,15 @@
             </intent-filter>
         </receiver>
 
+        <!-- Where the radio reports back on a message we sent: once when it leaves the phone,
+             and again if the network returns a delivery report. Declared here rather than
+             registered at runtime because a delivery report can arrive minutes later, long
+             after the process that sent the message is gone. Not exported: the PendingIntents
+             name this class explicitly. -->
+        <receiver
+            android:name=".sms.SmsStatusReceiver"
+            android:exported="false" />
+
         <!-- Incoming MMS (required to be eligible as the default SMS app). -->
         <receiver
             android:name=".sms.MmsReceiver"

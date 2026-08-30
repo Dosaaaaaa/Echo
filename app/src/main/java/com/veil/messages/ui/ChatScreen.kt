@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.veil.messages.R
 import com.veil.messages.data.Conversation
 import com.veil.messages.data.Message
 import com.veil.messages.data.MsgStatus
@@ -78,6 +80,7 @@ fun ChatScreen(
     onSend: (String) -> Unit,
     onDeleteConversation: () -> Unit,
     onDeleteMessage: (String) -> Unit,
+    onResend: (Message) -> Unit = {},
     initialDraft: String = "",
     onDraftChange: (String) -> Unit = {}
 ) {
@@ -117,6 +120,15 @@ fun ChatScreen(
 
     fun toggleSelected(msg: Message) {
         selection = if (msg.id in selection) selection - msg.id else selection + msg.id
+    }
+
+    val resendingLabel = stringResource(R.string.msg_resending)
+    fun resend(msg: Message) {
+        onResend(msg)
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(resendingLabel, duration = SnackbarDuration.Short)
+        }
     }
 
     // The draft outlives the screen, but an encrypted write per keystroke doesn't earn its
@@ -320,7 +332,12 @@ fun ChatScreen(
                         selectionActive = selecting,
                         revealPx = { reveal },
                         maxRevealPx = maxRevealPx,
-                        onTap = { if (selecting) toggleSelected(msg) },
+                        // A plain tap does nothing to an ordinary bubble. On one that didn't
+                        // go, it is the retry — the bubble says so underneath itself.
+                        onTap = {
+                            if (selecting) toggleSelected(msg)
+                            else if (msg.canResend) resend(msg)
+                        },
                         onLongPress = { if (selecting) toggleSelected(msg) else actionsFor = msg },
                         onCopyToken = { token ->
                             copy(token.text, token.label, "${token.label} copied")
@@ -361,6 +378,13 @@ fun ChatScreen(
             },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (msg.canResend) {
+                        SheetItem(stringResource(R.string.msg_resend), iMessageBlue) {
+                            resend(msg)
+                            actionsFor = null
+                        }
+                        HorizontalDivider(color = Divider)
+                    }
                     SheetItem("Copy message") {
                         copy(msg.body, "Message", "Message copied")
                         actionsFor = null
@@ -539,19 +563,30 @@ private fun MessageBubble(
             }
             // Time + delivery state only on the trailing bubble of a group, to avoid clutter.
             if (lastOfGroup) {
-                val statusLabel = when {
-                    !isOut -> ""
-                    msg.status == MsgStatus.SENDING -> " · Sending…"
-                    msg.status == MsgStatus.SENT -> " · Sent"
-                    msg.status == MsgStatus.DELIVERED -> " · Delivered"
-                    msg.status == MsgStatus.FAILED -> " · Failed"
-                    else -> ""
-                }
+                val status = if (isOut) when (msg.status) {
+                    MsgStatus.SENDING -> stringResource(R.string.msg_status_sending)
+                    MsgStatus.SENT -> stringResource(R.string.msg_status_sent)
+                    MsgStatus.DELIVERED -> stringResource(R.string.msg_status_delivered)
+                    MsgStatus.FAILED -> stringResource(R.string.msg_status_failed)
+                    MsgStatus.NONE -> null
+                } else null
+                val time = Format.fullTime(msg.timestamp)
                 Text(
-                    Format.fullTime(msg.timestamp) + statusLabel,
+                    if (status == null) time
+                    else stringResource(R.string.msg_time_with_status, time, status),
                     fontSize = 11.sp,
                     color = if (msg.status == MsgStatus.FAILED) DangerRed else SecondaryText,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                )
+            }
+            // The retry is a plain tap on the bubble, which is invisible unless it is named.
+            // Only under the failed message itself, so it can't be mistaken for a live one.
+            if (msg.canResend) {
+                Text(
+                    stringResource(R.string.msg_resend_hint),
+                    fontSize = 11.sp,
+                    color = iMessageBlue,
+                    modifier = Modifier.padding(horizontal = 6.dp).padding(bottom = 3.dp)
                 )
             }
         }

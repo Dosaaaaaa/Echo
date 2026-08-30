@@ -6,9 +6,24 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class Channel { SMS, LOCAL }
 
-/** Delivery state for an outgoing message. Incoming messages use [NONE]. */
+/**
+ * Delivery state for an outgoing message. Incoming messages use [NONE].
+ *
+ * The order matters: [MessageStore.nextStatus] walks a message forward along it, because the
+ * radio's reports arrive out of order — the delivery report for part one can land before the
+ * sent report for part three, and a plain assignment would flip a Delivered message back to Sent.
+ */
 @Serializable
 enum class MsgStatus { NONE, SENDING, SENT, DELIVERED, FAILED }
+
+/**
+ * No SIM recorded — the message predates delivery-state tracking, was written by an importer,
+ * or arrived on a phone that told us nothing. Replies to it go out on the system default line.
+ *
+ * The same value the platform uses (`SubscriptionManager.INVALID_SUBSCRIPTION_ID`), spelled out
+ * here so the stores and their tests stay free of Android classes.
+ */
+const val NO_SUBSCRIPTION = -1
 
 @Serializable
 data class Message(
@@ -22,8 +37,24 @@ data class Message(
     // Whether the user has seen this message. Outgoing messages are always read; incoming
     // ones start unread when they arrive live. Defaults to true so older stored messages
     // (and imported history) don't all show up as unread.
-    val read: Boolean = true
-)
+    val read: Boolean = true,
+    /**
+     * Which SIM this message came in on, or went out on. Read straight off the incoming
+     * broadcast, which is why it costs no permission — enumerating the phone's SIMs would
+     * need `READ_PHONE_STATE`, but the subscription id of a message we were just handed is
+     * already ours. [NO_SUBSCRIPTION] when unknown, which is every message written before
+     * this existed.
+     */
+    val subscriptionId: Int = NO_SUBSCRIPTION
+) {
+    /**
+     * Whether this bubble offers to send itself again. Only a text of your own that the radio
+     * said did not go: there is nothing to retry about a message someone sent you, and a local
+     * note never went anywhere to begin with.
+     */
+    val canResend: Boolean
+        get() = !incoming && channel == Channel.SMS && status == MsgStatus.FAILED
+}
 
 @Serializable
 data class Conversation(
@@ -38,6 +69,21 @@ data class Conversation(
     /** How many incoming messages in this thread the user hasn't seen yet. */
     val unreadCount: Int get() = messages.count { it.incoming && !it.read }
     val hasUnread: Boolean get() = unreadCount > 0
+
+    /**
+     * The SIM a reply in this thread should go out on: the one the most recent message that
+     * named a SIM used. On a dual-SIM phone, answering on the other line means the reply comes
+     * from a number the recipient doesn't recognise — and is billed against the wrong plan.
+     *
+     * Outgoing messages count too, so a thread you started keeps going out on the line you
+     * started it on. [NO_SUBSCRIPTION] when nothing here knows, which sends on the system
+     * default — the behaviour Echo has always had.
+     */
+    val replySubscriptionId: Int
+        get() = messages.filter { it.subscriptionId != NO_SUBSCRIPTION }
+            .maxByOrNull { it.timestamp }
+            ?.subscriptionId
+            ?: NO_SUBSCRIPTION
 }
 
 /** A message destined for [MessageStore.importBatch] (e.g. from the system SMS provider). */

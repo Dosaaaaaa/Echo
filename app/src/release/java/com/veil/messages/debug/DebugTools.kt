@@ -1,5 +1,7 @@
 package com.veil.messages.debug
 
+import android.content.Context
+
 /**
  * Release twin of the debug-only developer tools. Same shape, no behaviour — [ENABLED] is
  * false, so the Developer group in Settings is never composed and the seed code in
@@ -16,6 +18,8 @@ object DebugTools {
     const val IMPORTS_PHONE_SMS = true
 
     fun seed(): String = ""
+
+    fun replayReports(context: Context): String = ""
 
     fun wipeMessages(): String = ""
 }

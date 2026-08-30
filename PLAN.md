@@ -322,26 +322,120 @@ The store was re-checked after each and was untouched.
 
 No storage risk. Each of these is small and immediately visible.
 
-## S03 · Sending tells the truth · `S`
+## S03 · Sending tells the truth · `S` — **done**
 
 Ledger §III.
 
-- [ ] **Delivery reports.** Build a second `PendingIntent` array and pass it as the
+- [x] **Delivery reports.** Build a second `PendingIntent` array and pass it as the
       final argument to `sendMultipartTextMessage`. `MsgStatus.DELIVERED` and its
       "· Delivered" label already exist and are unreachable today.
-- [ ] **Retry a failed send.** Tap a failed bubble to resend; add "Resend" to the
+- [x] **Retry a failed send.** Tap a failed bubble to resend; add "Resend" to the
       long-press sheet.
-- [ ] **Reply on the SIM the message arrived on.** Read the subscription id from the
+- [x] **Reply on the SIM the message arrived on.** Read the subscription id from the
       incoming broadcast extra, store it on `Message`, send with
       `SmsManager.createForSubscriptionId(subId)`. No permission — the id came from
       the message, not from enumerating SIMs. Stop there; a SIM *picker* would need
       `READ_PHONE_STATE`.
+- [x] **On-device:** a real text to this phone's own number reaches *Delivered*, and the
+      reply after it goes out on the subscription the incoming one arrived on.
 
 **Touches:** `sms/SmsSender.kt`, `sms/SmsReceiver.kt`, `data/Models.kt`,
-`ui/ChatScreen.kt`.
+`ui/ChatScreen.kt`, plus new `sms/SmsStatusReceiver.kt` and `sms/DeliveryReport.kt`,
+`data/MessageStore.kt`, `sms/NotificationReplyReceiver.kt`, `MainActivity.kt`,
+`AndroidManifest.xml`, `res/values/strings.xml`.
 
 **Done when:** a text to yourself reaches "Delivered", and on a dual-SIM phone a
 reply goes out on the receiving line.
+
+### Decisions taken
+
+- **The reports come back to a manifest receiver, not a runtime one.** The old sender
+  registered a `BroadcastReceiver` on the application context and unregistered it once
+  every part had reported. That is fine for a send report, which lands in seconds while
+  the user is still looking at the screen — and useless for a delivery report, which can
+  take minutes and arrives after Android has reclaimed the process. A runtime receiver
+  dies with that process and the report is simply lost, leaving the message on "Sent"
+  for ever. `SmsStatusReceiver` is declared in the manifest, `exported="false"`, and the
+  PendingIntents name it as an explicit component. This also removed the app's only
+  `ContextCompat.registerReceiver` call — see the Parking lot, since the permission that
+  was blamed on it is still there.
+- **Delivery PendingIntents are mutable; send PendingIntents are not.** The platform
+  returns the status report by *filling in* the PDU on the delivery intent, and
+  `FLAG_IMMUTABLE` is precisely the instruction to ignore a fill-in — marked immutable, a
+  delivery report arrives empty and unreadable. Safe here because the intent names a
+  non-exported receiver in this app as an explicit component, so a fill-in cannot redirect
+  it. A send report carries everything in its result code, so it stays immutable.
+- **Each PendingIntent carries a unique data URI.** PendingIntents are matched on action,
+  data and component and *never* on extras, so without it every part of every message in
+  flight would collapse onto one PendingIntent and all but the last report would be
+  addressed to the wrong message.
+- **`MessageStore.nextStatus` replaced the old `updateStatus` assignment.** A two-part
+  message reports four times and the network hands those over in any order, so assigning
+  the newest lets part two's "sent" overwrite part one's "delivered". The rule: a failure
+  anywhere wins and sticks, a retry (`SENDING`) always wins because a person asked for it,
+  and otherwise the state only moves forward along the enum. Pinned over every permutation.
+- **A retry keeps the message's id and timestamp.** It is the same sentence sent again,
+  not a new one: moving it would tear it out of the exchange it belongs to and re-sort the
+  inbox around a message typed hours ago. Only the state goes back to Sending.
+- **`Failed` became "Not delivered"** in the bubble, which is the user's side of the screen
+  and now pairs with the Delivered it sits beside.
+- **The subscription id is never restored from a backup.** It names a SIM *slot* on the
+  phone that wrote the file and the platform reassigns those — another handset, or the same
+  one after the SIM was reseated, gives that number a different id. Carried across it would
+  send replies down a line the user never chose. It is written into the file (it is what the
+  store holds) and dropped on the way in; `Restore.toImportItems` says so and a test pins it.
+- **The whole of `dispatch` is guarded, not just the send.** Naming a SIM that has since been
+  removed throws out of `smsManager` before the radio is ever reached, and an uncaught throw
+  there would take the app down from the send button. Anything that fails before the radio
+  accepts the message means no report is coming, so it is marked failed on the spot — where
+  the retry can reach it.
+- **Two additions to the debug rig, beyond the plan's list.** The seeded "send that never
+  landed" was in fact stored as *sent* — an `ImportItem` with no status is assumed sent,
+  because that is what the system-SMS importer means by an outgoing message — so the rig had
+  nothing to press Resend on; it now carries `MsgStatus.FAILED` explicitly. And Developer ▸
+  *Replay send reports* walks the newest sent message through Sent and then Delivered using
+  the same broadcasts the platform sends, to the same receiver, by the same route. Without it
+  the only way to see a report on the rig is a real text, and on this phone a real text lands
+  in the **real** Echo — the archive the rig exists to stay away from.
+
+### Verified
+
+118 unit tests pass (20 new), 0 failures, 0 skipped, no compiler warnings. Debug and release
+both build. The manifest gained a `<receiver>` and **not one permission**: the `uses-permission`
+set is byte-identical to `main`, in the source and in both merged manifests.
+
+**On the rig** (`com.veil.messages.debug`, seeded, the real Echo left holding the SMS role
+throughout): the failed seed message reads *"8:38 pm · Not delivered"* with *"Tap to send again"*
+under it, and the long-press sheet offers **Send again** on that bubble and not on the sent one
+above it. *Replay send reports* moved a bubble from *· Sent* to *· Delivered*, and
+`dumpsys activity broadcasts` shows both actions dispatched to
+`com.veil.messages.debug/com.veil.messages.sms.SmsStatusReceiver`.
+
+**On the radio**, one text to this phone's own number and one reply, exported afterwards and
+decrypted on the laptop from the documented format alone:
+
+| | subscription id | status |
+| --- | --- | --- |
+| out — first message, thread had no incoming yet | `-1`, so the default line | **DELIVERED** |
+| in — the same text arriving back | **`1`** | — |
+| out — the reply | **`1`**, the line it arrived on | **DELIVERED** |
+
+That table is the whole session. `DELIVERED` is a real carrier status report, parsed and
+classified — the state was unreachable before this. The `1` on the incoming message was read
+off the broadcast extra with **no `READ_PHONE_STATE`**, and matches the phone's only active
+subscription (`dumpsys isub`: slot 0 → subId 1, slot 1 absent). The `1` on the reply is
+`createForSubscriptionId(1)` having actually run, with nothing in the log. And the first
+message going out on `-1` is correct rather than a miss: nothing had arrived in that thread
+yet, so there was no line to answer on.
+
+**Not verified here:** that a reply goes out on the *other* line, because this phone has one
+SIM — slot 1 is empty, so there is no second subscription for the code to get wrong. The
+mechanism is exercised end to end above and pinned in `MessageStatusTest`; the two-line case
+waits for a phone with both slots filled. Nor is a report waking a *dead* process: a real one
+never arrived late enough to try it, and a shell `am broadcast` is not a proxy — Android will
+not start a stopped process for one without `FLAG_INCLUDE_STOPPED_PACKAGES`, which the platform
+does not need. The manifest receiver is at worst equal to the runtime one it replaced, which
+could not survive process death at all.
 
 ## S04 · Notifications stop losing messages · `M`
 
@@ -733,8 +827,7 @@ session above, or delete it.
 - **The shipped APK carries two permissions the README's table doesn't list.**
   `android.permission.USE_FINGERPRINT` is declared by `androidx.biometric:1.1.0`'s own
   manifest and merges in automatically; `com.veil.messages.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
-  is injected by `androidx.core` because `SmsSender` registers a receiver. Neither was
-  added by any session here and both are harmless — `USE_FINGERPRINT` is the deprecated
+  is injected by `androidx.core`. Neither was added by any session here and both are harmless — `USE_FINGERPRINT` is the deprecated
   pre-API-28 sibling of `USE_BIOMETRIC`, install-time and auto-granted. But the README
   presents its table as the complete set, and someone auditing the APK will find two
   entries that aren't in it. Either document both, or drop `USE_FINGERPRINT` with a
@@ -742,6 +835,30 @@ session above, or delete it.
   anyway — worth confirming on an API 26–27 device before removing. _(found in S01)_
   → **Documented in the README for now**; removing `USE_FINGERPRINT` still needs an
   API 26–27 device to confirm biometrics keep working, so it stays parked.
+  → **The `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` half of this was diagnosed wrongly.**
+  S03 removed the app's last `ContextCompat.registerReceiver` call and the permission is
+  still in both merged manifests, so it does not come from our use of the API — it is
+  declared unconditionally in `androidx.core`'s own manifest. Nothing in this codebase can
+  drop it short of `tools:node="remove"`. _(corrected in S03)_
+
+- **Every receiver opens the store with `SecureStore.init` + `MessageStore.load()`, and
+  none of them needs to.** `Application.onCreate` is guaranteed to run before any component
+  in the process, and it already loads every store — so each of those calls is a re-read
+  from disk that overwrites in-memory state. Harmless today (all four receivers run on the
+  main thread, as does the UI, so they serialise), but `load()` is the one store entry point
+  that is *not* `synchronized`, and it now runs once per part per report rather than once per
+  notification action. Fold it into S06, which rewrites this file anyway: either give
+  `MessageStore` an "already loaded" guard or make `load()` take the same lock as the writers.
+  _(found in S03)_
+
+- **The debug rig captures real incoming texts.** `SMS_RECEIVED` goes to every app holding
+  `RECEIVE_SMS`, not only the default one, so a text arriving while the rig is installed is
+  filed by both Echos. A real carrier alert was sitting in the rig at the start of S03. This
+  is the app working as designed when it is not the default, and it is only a nuisance —
+  but CLAUDE.md promises the rig stays fabricated, and it does not. Fixable in the debug
+  source set by ignoring `SMS_RECEIVED` when `DebugTools.ENABLED`, at the cost of making the
+  rig unable to test the receive path at all. Worth deciding in S04, which is next to touch
+  that receiver. _(found in S03)_
 
 - ~~**`androidx.navigation:navigation-compose:2.8.5` is declared and never used**~~ —
   **dropped.** `MainActivity` hand-rolls its back stack and nothing imported the library,
