@@ -14,9 +14,15 @@ import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.veil.messages.R
+import com.veil.messages.data.Channel
+import com.veil.messages.data.Message
+import com.veil.messages.data.MessageStore
+import com.veil.messages.data.PhoneNumbers
 import com.veil.messages.data.QuickReplies
+import com.veil.messages.sms.NotificationCopyCodeReceiver
 import com.veil.messages.sms.NotificationMarkReadReceiver
 import com.veil.messages.sms.NotificationReplyReceiver
+import com.veil.messages.ui.Linkify
 
 /** Posts a heads-up notification when a new text arrives. Fully local. */
 object Notifications {
@@ -26,20 +32,38 @@ object Notifications {
     /** Brand accent (iMessage blue) used to tint the notification icon and actions. */
     private const val ACCENT_COLOR = 0xFF0A84FF.toInt()
 
+    /**
+     * Ties every message notification into one bundle in the shade, under [SUMMARY_ID].
+     * [Int.MIN_VALUE] because a thread's id is the hash of its address and nothing else may
+     * collide with the summary.
+     */
+    private const val GROUP_KEY = "com.veil.messages.MESSAGES"
+    private const val SUMMARY_ID = Int.MIN_VALUE
+
+    /**
+     * How many unread messages one thread replays into the shade. Enough that a burst of
+     * texts is all there, few enough that the shade does not become the conversation.
+     */
+    private const val MAX_SHADE_MESSAGES = 6
+
     const val ACTION_REPLY = "com.veil.messages.action.REPLY"
     const val ACTION_MARK_READ = "com.veil.messages.action.MARK_READ"
+    const val ACTION_COPY_CODE = "com.veil.messages.action.COPY_CODE"
     const val KEY_REPLY_TEXT = "key_reply_text"
     const val EXTRA_ADDRESS = "extra_address"
     const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
     /** Canned text carried by a quick-reply action button (no typing required). */
     const val EXTRA_CANNED_TEXT = "extra_canned_text"
+    /** The one-time code a copy button puts on the clipboard. */
+    const val EXTRA_CODE = "extra_code"
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                CHANNEL_ID, "Messages", NotificationManager.IMPORTANCE_HIGH
+                CHANNEL_ID, context.getString(R.string.channel_messages),
+                NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "New text messages"
+                description = context.getString(R.string.channel_messages_description)
                 // On a locked lock screen only the redacted public version shows —
                 // no sender, no message text.
                 lockscreenVisibility = Notification.VISIBILITY_PRIVATE
@@ -54,72 +78,116 @@ object Notifications {
             PackageManager.PERMISSION_GRANTED
 
     /**
+     * The notification id for a thread, so anything that needs to update or take one down can
+     * find it from an address alone.
+     *
+     * Keyed on [PhoneNumbers.key] rather than on the address text, for the same reason threads
+     * themselves are. The carrier delivers "+919900012345" while the stored thread is titled
+     * "9900012345", and an id taken from the spelling means the notification an arrival posts
+     * is not the one opening the conversation cancels — leaving a shade full of messages the
+     * user has already read.
+     */
+    fun threadId(address: String): Int = PhoneNumbers.key(address).hashCode()
+
+    /**
+     * The id of a picture-message notice. Namespaced away from [threadId] on purpose: the
+     * notice is about a message Echo could *not* fetch, and it must not take the place of the
+     * same person's conversation notification, which is about messages it did.
+     */
+    internal fun mmsId(address: String): Int = ("mms:" + PhoneNumbers.key(address)).hashCode()
+
+    /**
+     * Which messages a thread puts in the shade: the ones the user has not seen, oldest first,
+     * capped at [limit].
+     *
+     * **Unread only, and that is a choice.** The style used to be rebuilt from scratch with a
+     * single message each time, so three texts in a row showed only the third and the first two
+     * were gone before they were ever read — which is the bug this session exists to fix. The
+     * obvious repair is to replay the tail of the conversation, the way most messaging apps do.
+     * This replays only what is still unread instead: putting messages someone has already read
+     * and dismissed back on their screen is a thing an app with Echo's promises should not do,
+     * and the notification is about what you have missed, not about the conversation.
+     */
+    internal fun shadeMessages(messages: List<Message>, limit: Int = MAX_SHADE_MESSAGES): List<Message> =
+        messages.filter { it.incoming && !it.read }.sortedBy { it.timestamp }.takeLast(limit)
+
+    /**
+     * The code a notification offers, out of the messages it is showing — the newest one that
+     * holds an unambiguous code, which is not always the newest message.
+     *
+     * Banks routinely split a code across two texts: "483920 is your OTP" and then "Never
+     * share this code with anyone". Reading only the message that just arrived would put the
+     * copy button on screen and take it away again a second later, which is worse than never
+     * having offered it.
+     */
+    internal fun codeFor(bodies: List<String>): String? =
+        bodies.asReversed().firstNotNullOfOrNull(Linkify::code)
+
+    /**
      * Shows an incoming text. [address] is the raw phone number used to reply; [sender] is
      * the display name (or the number) shown to the user. The notification carries an inline
      * direct-reply field, a "Mark as read" button that clears the thread without opening the
-     * app, and a tap-to-send canned reply.
+     * app, and either a copy-the-code button or a tap-to-send canned reply.
      */
     fun notifyMessage(context: Context, address: String, sender: String, body: String) {
+        val stored = MessageStore.conversation(MessageStore.conversationId(Channel.SMS, address))
+        val unread = shadeMessages(stored?.messages.orEmpty())
+        // The store is the source of truth, but a caller that has not written to it yet — or a
+        // message already marked read — must still produce a notification about something.
+        val lines = if (unread.isEmpty()) listOf(body to System.currentTimeMillis())
+        else unread.map { it.body to it.timestamp }
+
+        post(context, address, sender, lines, code = codeFor(lines.map { it.first }))
+        refreshSummary(context)
+    }
+
+    /**
+     * Announces a picture message Echo cannot open yet.
+     *
+     * Echo holds the MMS role, which means the platform hands it every incoming picture
+     * message and asks no one else. Until S14 it cannot fetch one — so without this the
+     * message does not arrive late or badly, it never happened at all. Saying so plainly is
+     * the difference between a limitation and a data loss.
+     */
+    fun notifyMms(context: Context, address: String?, sender: String?) {
         if (!canPost(context)) return
         ensureChannel(context)
 
-        val notifId = address.hashCode()
-
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
-            ?.apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP }
-        val contentPending = PendingIntent.getActivity(
-            context, notifId, launch ?: Intent(),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        // MessagingStyle renders as a true chat bubble in the shade — sender name, message
-        // and timestamp laid out like a conversation — which reads far better than a plain
-        // title/text notification and expands cleanly for longer texts.
-        val them = Person.Builder().setName(sender).build()
-        val messagingStyle = NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
-            .setConversationTitle(sender)
-            .addMessage(body, System.currentTimeMillis(), them)
-
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        val title = sender?.let { context.getString(R.string.mms_from, it) }
+            ?: context.getString(R.string.mms_unknown_sender)
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(sender)
-            .setContentText(body)
-            .setStyle(messagingStyle)
+            .setContentTitle(title)
+            .setContentText(context.getString(R.string.mms_unsupported))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(context.getString(R.string.mms_unsupported)))
             .setColor(ACCENT_COLOR)
-            .setShowWhen(true)
-            .setWhen(System.currentTimeMillis())
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicVersion(context, contentPending))
-            .setContentIntent(contentPending)
-            .addAction(replyAction(context, address, notifId))
-            .addAction(markReadAction(context, address, notifId))
-
-        // The shade only surfaces three action buttons, and Reply + Mark as read take two —
-        // so a single canned quick-reply rides along as the third.
-        QuickReplies.current().take(1).forEachIndexed { i, text ->
-            builder.addAction(cannedAction(context, address, notifId, text, i))
-        }
-
-        runCatching {
-            NotificationManagerCompat.from(context).notify(notifId, builder.build())
-        }
+            .setPublicVersion(publicVersion(context, null))
+            // Deliberately outside the group — see [refreshSummary]. A picture message is not
+            // one of the conversations the summary counts, and cancelling a summary takes its
+            // children with it.
+            .build()
+        // Keyed on the sender so two picture messages from the same person do not stack up,
+        // and on the clock when the header did not say who it was from.
+        val id = address?.let(::mmsId) ?: System.currentTimeMillis().toInt()
+        runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
     }
 
     /** Replaces a notification with a short confirmation once a reply has been sent. */
     fun showReplied(context: Context, notifId: Int, sender: String, replyText: String) {
         if (!canPost(context)) return
         ensureChannel(context)
-        val you = Person.Builder().setName("You").build()
+        val you = Person.Builder().setName(context.getString(R.string.notification_you)).build()
         val style = NotificationCompat.MessagingStyle(you)
             .setConversationTitle(sender)
             .addMessage(replyText, System.currentTimeMillis(), you)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(sender)
-            .setContentText("You: $replyText")
+            .setContentText(context.getString(R.string.notification_you_said, replyText))
             .setStyle(style)
             .setColor(ACCENT_COLOR)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -127,15 +195,186 @@ object Notifications {
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion(context, null))
+            // Outside the group, like the MMS notice: replying marks the thread read, which
+            // empties the summary, and a summary takes its children down when it goes.
             .build()
         runCatching { NotificationManagerCompat.from(context).notify(notifId, notification) }
+        refreshSummary(context)
+    }
+
+    /**
+     * Re-posts a thread's notification to confirm the code went to the clipboard.
+     *
+     * Silent and without the copy button: the code is already copied, and a second tap would
+     * only put it there again. The messages stay, because copying a code is not the same as
+     * having read the text it came in.
+     */
+    fun showCodeCopied(context: Context, address: String, sender: String) {
+        val stored = MessageStore.conversation(MessageStore.conversationId(Channel.SMS, address))
+        val unread = shadeMessages(stored?.messages.orEmpty())
+        if (unread.isEmpty()) return
+        post(
+            context, address, sender, unread.map { it.body to it.timestamp },
+            code = null, subText = context.getString(R.string.notification_code_copied), alertAgain = false
+        )
+    }
+
+    /**
+     * Takes a thread's notification down — on opening the chat, or on marking it read from the
+     * shade. Necessary now that a notification replays the unread messages rather than showing
+     * one: left standing, it would keep offering messages that have since been read.
+     */
+    fun clearThread(context: Context, address: String) {
+        runCatching { NotificationManagerCompat.from(context).cancel(threadId(address)) }
+        refreshSummary(context)
+    }
+
+    /**
+     * Posts, updates or removes the notification that bundles the threads together.
+     *
+     * It carries counts and no content — not even a name. Every notification under it already
+     * says who it is from, and the summary is the line that stays visible when the group is
+     * collapsed, so it is the wrong place to spell out who is texting.
+     *
+     * It counts the store's unread messages, which is the same number the inbox badges show,
+     * so the shade and the app never contradict each other. That also means it can outlive the
+     * notifications under it — a reboot empties the shade but not the store — and when it does
+     * it stands alone as a plain "you have unread messages", which is why it opens Echo when
+     * tapped rather than only expanding a group.
+     *
+     * **It is cancelled only when nothing at all is unread, and that rule is load-bearing.**
+     * Cancelling a group summary cancels everything under it — found the hard way on the
+     * device, where marking one of two threads read made a picture-message notice standing
+     * beside it disappear. So the summary lives for as long as any thread has an unread
+     * message in it, even a single one, where Android draws the group as the lone notification
+     * anyway; and the only things left in the group are live thread notifications, which by
+     * then have all been taken down on their own. Everything that is not a conversation — the
+     * MMS notice, the "you replied" confirmation — stays outside the group entirely, so
+     * nothing can take it with it.
+     */
+    fun refreshSummary(context: Context) {
+        if (!canPost(context)) return
+        val manager = NotificationManagerCompat.from(context)
+        val threads = MessageStore.conversations.value.filter { it.hasUnread }
+        if (threads.isEmpty()) {
+            runCatching { manager.cancel(SUMMARY_ID) }
+            return
+        }
+        val messages = threads.sumOf { it.unreadCount }
+        val summary = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(
+                context.resources.getQuantityString(R.plurals.notification_summary_messages, messages, messages)
+            )
+            .setContentText(
+                context.resources.getQuantityString(
+                    R.plurals.notification_summary_threads, threads.size, threads.size
+                )
+            )
+            .setColor(ACCENT_COLOR)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion(context, null))
+            .setContentIntent(launchPending(context, SUMMARY_ID))
+            .setGroup(GROUP_KEY)
+            .setGroupSummary(true)
+            // The children make the noise. Without this the summary posted straight after an
+            // arrival alerts a second time, and one text buzzes the phone twice.
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setOnlyAlertOnce(true)
+            .build()
+        runCatching { manager.notify(SUMMARY_ID, summary) }
+    }
+
+    /** Builds and posts one thread's notification from [lines], newest last. */
+    private fun post(
+        context: Context,
+        address: String,
+        sender: String,
+        lines: List<Pair<String, Long>>,
+        code: String?,
+        subText: String? = null,
+        alertAgain: Boolean = true
+    ) {
+        if (!canPost(context)) return
+        ensureChannel(context)
+
+        val notifId = threadId(address)
+        val contentPending = launchPending(context, notifId)
+
+        // MessagingStyle renders as a true chat bubble in the shade — sender name, message
+        // and timestamp laid out like a conversation — which reads far better than a plain
+        // title/text notification and expands cleanly for longer texts. Keyed on the same
+        // normalised identity as the notification, so the system recognises one person across
+        // notifications however the carrier spelled their number this time.
+        val them = Person.Builder().setName(sender).setKey(PhoneNumbers.key(address)).build()
+        val you = Person.Builder().setName(context.getString(R.string.notification_you)).build()
+        // No conversation title, and that is not an omission. Setting one on a one-to-one
+        // chat made the shade print the name twice — "Anaya Rao: Anaya Rao" — on the line
+        // Android draws for each thread when the group is collapsed, which is the line most
+        // often read. The person's name belongs to [them]; the title is what the style is
+        // for. ([showReplied] keeps one because its only speaker is "You", so nothing else
+        // there would say who was answered.)
+        val messagingStyle = NotificationCompat.MessagingStyle(you)
+            .setGroupConversation(false)
+        lines.forEach { (text, at) -> messagingStyle.addMessage(text, at, them) }
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(sender)
+            .setContentText(lines.lastOrNull()?.first.orEmpty())
+            .setStyle(messagingStyle)
+            .setColor(ACCENT_COLOR)
+            .setShowWhen(true)
+            .setWhen(lines.lastOrNull()?.second ?: System.currentTimeMillis())
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion(context, contentPending))
+            .setContentIntent(contentPending)
+            .setGroup(GROUP_KEY)
+            .setOnlyAlertOnce(!alertAgain)
+            .addAction(replyAction(context, address, notifId))
+            .addAction(markReadAction(context, address, notifId))
+
+        // A burst of texts is one notification with several messages in it; the count keeps
+        // the launcher badge and the collapsed line honest about how many that is.
+        if (lines.size > 1) builder.setNumber(lines.size)
+        subText?.let(builder::setSubText)
+
+        // The shade only surfaces three action buttons and Reply + Mark as read take two, so
+        // there is exactly one left. A one-time code wins it: Echo being the default SMS app
+        // is what stopped that code being offered above the keyboard by autofill, so handing
+        // it back here is the apology. With no code, the slot goes to a canned reply.
+        if (code != null) {
+            builder.addAction(copyCodeAction(context, address, notifId, code))
+        } else {
+            QuickReplies.current().take(1).forEachIndexed { i, text ->
+                builder.addAction(cannedAction(context, address, notifId, text, i))
+            }
+        }
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(notifId, builder.build())
+        }
+    }
+
+    /** Opens Echo from the shade. The app decides where to land; the notification only asks. */
+    private fun launchPending(context: Context, requestCode: Int): PendingIntent {
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            ?.apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP }
+        return PendingIntent.getActivity(
+            context, requestCode, launch ?: Intent(),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     /** Redacted stand-in for the locked lock screen: no sender, no message content. */
     private fun publicVersion(context: Context, contentIntent: PendingIntent?): Notification =
         NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("New message")
+            .setContentTitle(context.getString(R.string.notification_public_title))
             .setColor(ACCENT_COLOR)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
@@ -156,9 +395,10 @@ object Notifications {
     }
 
     private fun replyAction(context: Context, address: String, notifId: Int): NotificationCompat.Action {
-        val remoteInput = RemoteInput.Builder(KEY_REPLY_TEXT).setLabel("Reply").build()
+        val label = context.getString(R.string.notification_reply)
+        val remoteInput = RemoteInput.Builder(KEY_REPLY_TEXT).setLabel(label).build()
         return NotificationCompat.Action.Builder(
-            R.drawable.ic_notification, "Reply",
+            R.drawable.ic_notification, label,
             replyIntent(context, address, notifId, requestCode = notifId)
         ).addRemoteInput(remoteInput)
             .setAllowGeneratedReplies(false)
@@ -181,10 +421,37 @@ object Notifications {
             context, notifId, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Action.Builder(R.drawable.ic_notification, "Mark as read", pending)
+        return NotificationCompat.Action.Builder(
+            R.drawable.ic_notification, context.getString(R.string.notification_mark_read), pending
+        )
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
             .setShowsUserInterface(false)
             .build()
+    }
+
+    /**
+     * Puts a one-time code on the clipboard without opening Echo. Like Mark as read, this
+     * declares no UI so it runs with the app closed and the phone still locked — which is the
+     * whole point, since the code is wanted in whatever app is asking for it, not in this one.
+     */
+    private fun copyCodeAction(
+        context: Context, address: String, notifId: Int, code: String
+    ): NotificationCompat.Action {
+        val intent = Intent(context, NotificationCopyCodeReceiver::class.java).apply {
+            action = ACTION_COPY_CODE
+            setPackage(context.packageName)
+            putExtra(EXTRA_ADDRESS, address)
+            putExtra(EXTRA_NOTIFICATION_ID, notifId)
+            putExtra(EXTRA_CODE, code)
+        }
+        val pending = PendingIntent.getBroadcast(
+            // A request code of its own, so this never shares a PendingIntent with Mark as read.
+            context, notifId + 1, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Action.Builder(
+            R.drawable.ic_notification, context.getString(R.string.notification_copy_code, code), pending
+        ).setShowsUserInterface(false).build()
     }
 
     private fun cannedAction(
@@ -198,7 +465,7 @@ object Notifications {
             putExtra(EXTRA_CANNED_TEXT, text)
         }
         val pending = PendingIntent.getBroadcast(
-            context, notifId + index + 1, intent,
+            context, notifId + index + 2, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Action.Builder(R.drawable.ic_notification, text, pending).build()

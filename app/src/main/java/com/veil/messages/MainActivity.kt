@@ -44,6 +44,7 @@ import com.veil.messages.util.Clip
 import com.veil.messages.util.ComposeIntent
 import com.veil.messages.util.Contacts
 import com.veil.messages.util.DefaultSms
+import com.veil.messages.util.Notifications
 import com.veil.messages.ui.ChatScreen
 import com.veil.messages.ui.ContactsScreen
 import com.veil.messages.ui.ConversationListScreen
@@ -372,16 +373,36 @@ private fun AppRoot(
                 onCompose = { push(Screen.NewMessage()) },
                 onContacts = { push(Screen.Contacts) },
                 onSettings = { push(Screen.Settings) },
-                onDelete = { MessageStore.deleteConversation(it); Drafts.clear(it) },
-                onMarkRead = { MessageStore.markRead(it) },
-                onMarkUnread = { MessageStore.markUnread(it) },
+                // Every one of these moves the unread set, and the shade is a view onto it:
+                // a notification left standing after the inbox has been told the thread is
+                // read would go on offering messages that have been read.
+                onDelete = { id ->
+                    // Read the address before the thread goes — it is what the shade is
+                    // keyed on — and take the notification down after, so the summary is
+                    // counted against a store that no longer holds the thread.
+                    val address = conversations.firstOrNull { it.id == id }?.title
+                    MessageStore.deleteConversation(id)
+                    Drafts.clear(id)
+                    address?.let { Notifications.clearThread(activity, it) }
+                },
+                onMarkRead = { id ->
+                    MessageStore.markRead(id)
+                    conversations.firstOrNull { it.id == id }
+                        ?.let { Notifications.clearThread(activity, it.title) }
+                },
+                onMarkUnread = { MessageStore.markUnread(it); Notifications.refreshSummary(activity) },
                 onTogglePin = { Pins.toggle(it) }
             )
             is Screen.Chat -> {
                 val convo = conversations.firstOrNull { it.id == s.id }
                 // Clear the unread badge on open, and again if a new text lands while it's open.
+                // The thread's notification goes with it, read or not: it now replays the
+                // unread messages, so one left standing in the shade would keep offering texts
+                // that are being read here.
                 LaunchedEffect(s.id, convo?.unreadCount) {
-                    if (convo?.hasUnread == true) MessageStore.markRead(s.id)
+                    val address = convo?.title ?: return@LaunchedEffect
+                    if (convo.hasUnread) MessageStore.markRead(s.id)
+                    Notifications.clearThread(activity, address)
                 }
                 ChatScreen(
                     conversation = convo,

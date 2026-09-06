@@ -17,9 +17,16 @@ object DebugTools {
     /** Release builds do import the phone's history — that is how a new install is populated. */
     const val IMPORTS_PHONE_SMS = true
 
+    /** And they receive texts, whether or not they hold the SMS role. That is the app. */
+    const val RECEIVES_LIVE_SMS = true
+
     fun seed(): String = ""
 
     fun replayReports(context: Context): String = ""
+
+    fun fakeIncoming(context: Context): String = ""
+
+    fun fakeMms(context: Context): String = ""
 
     fun wipeMessages(): String = ""
 }

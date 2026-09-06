@@ -3,13 +3,31 @@ package com.veil.messages.sms
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.veil.messages.util.Contacts
+import com.veil.messages.util.Notifications
 
 /**
- * Required for Veil to be eligible as the system default SMS app. MMS handling is
- * not implemented (Veil is SMS-only and offline), so incoming MMS pushes are ignored.
+ * Incoming picture messages, which Echo cannot open yet.
+ *
+ * This used to be an empty body, and that was the worst possible version of not supporting
+ * MMS: Echo holds the MMS role, so the platform hands every picture message here and asks no
+ * one else. Ignoring it did not mean "MMS is unsupported", it meant the message never happened
+ * — no notification, no record, nothing for the recipient to wonder about. Someone sends a
+ * photo, it is received by the phone, and it is silently dropped.
+ *
+ * So until S14 can fetch one, this at least says it arrived and who from. Nothing is downloaded
+ * and nothing touches the network: the notification is built entirely from the push header the
+ * carrier already delivered.
  */
 class MmsReceiver : BroadcastReceiver() {
+
     override fun onReceive(context: Context, intent: Intent) {
-        // Intentionally no-op.
+        val pdu = intent.getByteArrayExtra("data") ?: return
+        val address = MmsPdu.senderOf(pdu)
+        // A number resolves to a name where one is known; an unreadable header still gets a
+        // notice, just an anonymous one. Losing the name is a much smaller failure than losing
+        // the message.
+        val sender = address?.let { Contacts.nameFor(context, it) }
+        Notifications.notifyMms(context, address, sender)
     }
 }

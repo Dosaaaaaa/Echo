@@ -437,26 +437,137 @@ not start a stopped process for one without `FLAG_INCLUDE_STOPPED_PACKAGES`, whi
 does not need. The manifest receiver is at worst equal to the runtime one it replaced, which
 could not survive process death at all.
 
-## S04 · Notifications stop losing messages · `M`
+## S04 · Notifications stop losing messages · `M` — **done**
 
 Ledger §III.
 
-- [ ] **Stack messages per thread.** `MessagingStyle` is rebuilt with one
+- [x] **Stack messages per thread.** `MessagingStyle` is rebuilt with one
       `addMessage` per arrival, so three texts in a row show only the third. Replay
       the last few messages of the thread into the style.
-- [ ] **Group summary** across threads.
-- [ ] **"Copy 483920" action.** Run the existing `Linkify.tokens()` in `SmsReceiver`;
+- [x] **Group summary** across threads.
+- [x] **"Copy 483920" action.** Run the existing `Linkify.tokens()` in `SmsReceiver`;
       when a message holds exactly one 4+ digit run, replace the third action button
       with a copy-code button. This is the mitigation for Echo breaking SMS autofill
       phone-wide — highest value in this session.
-- [ ] **MMS arrival notice.** `MmsReceiver` is an empty body and Echo owns MMS
+- [x] **MMS arrival notice.** `MmsReceiver` is an empty body and Echo owns MMS
       delivery, so picture messages vanish with no trace. Post *"Picture message from
       X — Echo can't open this yet"* until S14 lands.
+- [x] **On-device:** three texts in a row arrive as one notification holding all three,
+      an OTP goes to the clipboard from the shade with the app closed, and a picture
+      message announces itself by name.
 
-**Touches:** `util/Notifications.kt`, `sms/SmsReceiver.kt`, `sms/MmsReceiver.kt`.
+**Touches:** `util/Notifications.kt`, `sms/SmsReceiver.kt`, `sms/MmsReceiver.kt`,
+`sms/NotificationMarkReadReceiver.kt`, `sms/NotificationReplyReceiver.kt`,
+`ui/Linkify.kt`, `MainActivity.kt`, `AndroidManifest.xml`, `res/values/strings.xml`,
+plus new `sms/MmsPdu.kt` and `sms/NotificationCopyCodeReceiver.kt`, and two rows in
+the debug rig.
 
 **Done when:** three rapid texts show all three; an OTP is copyable from the shade
 without unlocking; an MMS announces itself.
+
+### Decisions taken
+
+- **The shade replays what is still unread, not the tail of the thread.** The obvious
+  repair for "three texts show only the third" is to replay the last few messages of the
+  conversation, which is what most messaging apps do. This replays only the unread ones.
+  Putting a message someone has already read and dismissed back on their screen is a thing
+  an app with Echo's promises should not do, and a notification is about what you missed,
+  not about the conversation. Six is the cap; a burst longer than that keeps the newest six.
+- **That made clearing the notification mandatory, in four places.** A notification built
+  from the unread set is wrong the moment the set changes, so opening the chat, *Mark as
+  read* in the shade, *Mark as read* in the inbox and deleting a thread all take it down —
+  the last two were not previously connected to the shade at all, because the old
+  notification was a snapshot of one message and had nothing to go stale.
+- **A code is offered only when the message contains exactly one thing that could be one,
+  and it is read from the whole unread run.** Narrower than the plan's "4+ digit run":
+  **4 to 8 digits**, which leaves out phone numbers, nine-digit references, amounts and
+  dates, so an ordinary *"Your OTP is 483920. Call 18001234567 for help"* still offers the
+  code instead of giving up. Two code-shaped runs means the message is genuinely ambiguous
+  and nothing is offered. And the search runs newest-first over the messages the
+  notification is showing, not just the one that arrived: banks routinely split a code and
+  its "never share this" warning across two texts, and reading only the newest would put
+  the button up and take it away again before it could be pressed. The known miss is a bank
+  alert saying *"a/c ending 4417"*, which offers 4417 — one extra button, and every rule
+  that excludes it also excludes real codes. `LinkifyTest` pins that trade-off.
+- **A notification id is a person, not a spelling of their number.** `threadId` hashes
+  `PhoneNumbers.key(address)`, the same identity threads, pins and the blocklist use. Keyed
+  on the raw text, the id an arrival posts under and the id opening the conversation cancels
+  are different whenever the carrier and the stored thread disagree about the country code —
+  and the shade keeps offering messages that have been read. This is the bug `mergeByThreadKey`
+  already fixed once, in the one place that had not been told.
+- **The summary counts the store, not the shade.** It is the same number the inbox badges
+  show, so the app and the shade never contradict each other; the cost is that it can
+  outlive the notifications under it, since a reboot empties the shade but not the store.
+  When that happens it stands alone as a plain "you have unread messages", which is why it
+  carries a content intent that opens Echo rather than only expanding a group.
+- **It is cancelled only when nothing at all is unread, and everything that is not a
+  conversation stays outside the group.** Cancelling a group summary cancels its children —
+  found on the device, where marking one of two threads read made the picture-message notice
+  standing beside it disappear. The MMS notice and the "you replied" confirmation are now
+  posted ungrouped, and the summary is left standing even when a single thread is unread and
+  Android draws the group as a lone notification anyway.
+- **The summary alerts through its children** (`GROUP_ALERT_CHILDREN`). It is posted
+  immediately after the arrival that caused it, so without this one text buzzes the phone
+  twice.
+- **No conversation title on a one-to-one chat.** Setting one alongside the content title
+  made the shade print the name twice — *"Anaya Rao: Anaya Rao"* — on the line Android draws
+  for each thread when the group is collapsed, which is the line most often read. Only
+  visible on the device, in the collapsed group, and only after two threads were unread at
+  once. The reply confirmation keeps its conversation title, because its only speaker is
+  "You" and nothing else there would say who was answered.
+- **`MmsPdu` reads just enough of the push to name the sender, and gives up early.** The
+  full WSP/MMS encoding is a large spec and S14 needs a real parser; this walks the header
+  fields that come before `From` and returns null the moment it meets anything it does not
+  recognise. Null is a normal outcome — the notice is posted either way, just without a
+  name — and losing the name is a much smaller failure than losing the message. It is free
+  of Android classes so it can be tested against a byte array, and `MmsPduTest` feeds it
+  every prefix of a real notification plus 200 bytes of rubbish.
+- **The rig was still eating real texts, and now it does not.** The parked item below said
+  to decide this here. `SMS_RECEIVED` reaches every app holding `RECEIVE_SMS`, so the debug
+  install had spent a week quietly filing a copy of every text the phone received — real
+  bank alerts and a real person's messages were in it, with a duplicate notification for
+  each. `DebugTools.RECEIVES_LIVE_SMS` is false in debug, and `SmsReceiver` returns before
+  it touches the store. The parked note's worry — that this leaves the rig unable to test
+  the receive path — is answered by Developer ▸ *Fake an incoming text*, which files and
+  announces a fabricated text down the same code path, in a scripted order that reaches
+  every case this session added. The guard never applies when Echo *is* the default app:
+  then the broadcast is the only place the message exists.
+
+### Verified
+
+150 unit tests pass (32 new: 13 in `NotificationsTest`, 11 in `LinkifyTest`, 8 in
+`MmsPduTest`), 0 failures, 0 skipped. Debug and release both build. The manifest gained one
+`<receiver>` and **not one permission** — the `uses-permission` set is byte-identical to the
+previous commit, and both merged manifests still hold the same eight entries.
+
+**On the rig** (`com.veil.messages.debug`, wiped and re-seeded, the real Echo left holding
+the SMS role throughout), driven by *Fake an incoming text* and read back out of
+`dumpsys notification` and a `uiautomator` dump of the shade:
+
+| after | the shade held |
+| --- | --- |
+| 1 text | summary *"1 new message · In 1 conversation"*, one child |
+| 3 texts, same sender | **one** child with `number=3`, expanding to all three lines |
+| + 1 text, second sender | two children, summary *"4 new messages · Across 2 conversations"* |
+| + a picture message | a third notice, **ungrouped**, *"Picture message from Vikram Shet"* |
+| *Mark as read* on one thread | that child gone, summary *"1 new message · In 1 conversation"*, and **both the other thread and the picture notice still standing** |
+
+The three lines are the whole session: *"are you free later?"*, *"or tomorrow morning works
+too"* and *"483920 is your one-time code."* in one notification, where before only the third
+would have survived. The action row read **Reply · Mark as read · Copy 483920**; tapping the
+third with Echo closed left the notification in place with *"Code copied"* under it and the
+button replaced by a canned reply — the store still says the message is unread, because
+copying a code is not reading the text it came in.
+
+The picture-message name is real parsing, not a fixture: the rig builds an `M-Notification.ind`
+with the header fields in the order carriers send them, and the sender came back through
+`MmsPdu`, the `/TYPE=PLMN` suffix stripped, and resolved against the seeded address book.
+
+**Not verified here:** that the clipboard really holds the code — `dumpsys clipboard` prints
+nothing and there is no way to read a clip over adb. What is shown is that `Clip.copy`
+returned: the confirmation is posted after it, from a broadcast receiver, with the app closed.
+Nor that a code split across two texts keeps its button, which needs a fabricated pair the
+rig's script does not have; that one is unit-tested instead.
 
 ## S05 · Intents and the composer · `S` — **done**
 
@@ -851,14 +962,15 @@ session above, or delete it.
   `MessageStore` an "already loaded" guard or make `load()` take the same lock as the writers.
   _(found in S03)_
 
-- **The debug rig captures real incoming texts.** `SMS_RECEIVED` goes to every app holding
-  `RECEIVE_SMS`, not only the default one, so a text arriving while the rig is installed is
-  filed by both Echos. A real carrier alert was sitting in the rig at the start of S03. This
-  is the app working as designed when it is not the default, and it is only a nuisance —
-  but CLAUDE.md promises the rig stays fabricated, and it does not. Fixable in the debug
-  source set by ignoring `SMS_RECEIVED` when `DebugTools.ENABLED`, at the cost of making the
-  rig unable to test the receive path at all. Worth deciding in S04, which is next to touch
-  that receiver. _(found in S03)_
+- ~~**The debug rig captures real incoming texts.**~~ — **fixed in S04.** `SMS_RECEIVED`
+  goes to every app holding `RECEIVE_SMS`, not only the default one, so a text arriving while
+  the rig is installed was filed by both Echos. By the time S04 opened the rig it had a week
+  of real bank alerts and a real person's messages in it, and had posted a duplicate
+  notification for every one. `DebugTools.RECEIVES_LIVE_SMS` is now false in debug and
+  `SmsReceiver` returns before it touches the store — but only when Echo is *not* the default
+  app, since then the broadcast is the only place the message exists. The cost this note
+  worried about, a rig that cannot test the receive path, is covered by Developer ▸ *Fake an
+  incoming text*. _(found in S03, closed in S04)_
 
 - ~~**`androidx.navigation:navigation-compose:2.8.5` is declared and never used**~~ —
   **dropped.** `MainActivity` hand-rolls its back stack and nothing imported the library,

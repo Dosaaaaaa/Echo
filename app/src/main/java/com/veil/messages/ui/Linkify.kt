@@ -79,6 +79,39 @@ object Linkify {
         return found.sortedBy { it.range.first }
     }
 
+    /**
+     * The one-time code in [text], if there is exactly one thing that could be one.
+     *
+     * This exists because Echo *breaks* SMS autofill phone-wide. Autofill reads codes out of
+     * the system SMS provider and Echo writes nothing to it, so a code that used to appear
+     * above the keyboard now has to be read off the screen and typed by hand. The copy button
+     * in the notification is the apology for that, and it is only worth offering when there is
+     * no doubt about which run of digits is meant.
+     *
+     * Code-shaped is narrower than [tokens]' idea of a number: an unbroken run of **4 to 8
+     * digits**, nothing else in it. That leaves phone numbers out (too long), account
+     * references out (a 9-digit ref is not a code), amounts out (`2,450.00` has no run of
+     * four), and dates out (they never had a four-run to begin with). So
+     *
+     * > *"Your OTP is 483920. Call 18001234567 for help"*
+     *
+     * still offers 483920, because the helpline is eleven digits and cannot be confused with
+     * it — where a rule counting every digit run would give up on a very ordinary message.
+     * Two code-shaped runs means the message is genuinely ambiguous and nothing is offered.
+     *
+     * Known and accepted: a bank alert saying *"a/c ending 4417"* offers 4417, which is not a
+     * code. It is one extra button on a notification, and the alternative rules that exclude
+     * it also exclude real OTPs.
+     */
+    fun code(text: String): String? {
+        val candidates = tokens(text)
+            .filter { it.kind == TokenKind.NUMBER && it.text.length in CODE_LENGTHS && it.text.all(Char::isDigit) }
+        return candidates.singleOrNull()?.text
+    }
+
+    /** How long a run of digits has to be to read as a one-time code, and no longer. */
+    private val CODE_LENGTHS = 4..8
+
     private fun longestDigitRun(value: String): Int {
         var longest = 0
         var run = 0

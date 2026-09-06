@@ -10,6 +10,10 @@ The other half of it is about sending being honest. *Sent* only ever meant a mes
 your phone; now Echo can tell you it arrived, tell you plainly when it didn't, and let you
 try again.
 
+And texts stop going missing on the way to you. Three messages arriving together used to
+leave one notification showing the last of them, and the first two were gone before you ever
+saw them.
+
 ### New
 
 - **Encrypted backup.** Settings ▸ Backup ▸ **Export encrypted backup** writes your messages,
@@ -76,14 +80,41 @@ try again.
   only lets the app you're *currently in* touch the clipboard, so if you copy a code and switch
   straight to another app, Echo can't clear it until you come back.
 
+- **Several texts in a row all show up.** A notification used to hold one message, so if
+  someone sent you three, only the third was ever on screen — the first two arrived and
+  vanished. Now they stack: one notification for that person, with everything you haven't
+  read in it. Messages you *have* read are never put back on your screen.
+
+- **One line for everything waiting.** When more than one conversation has something unread,
+  the notifications gather under a single line — *"4 new messages · Across 2 conversations"* —
+  that opens Echo when you tap it.
+
+- **Copy a one-time code without unlocking.** When a text arrives with a code in it, the
+  notification offers **Copy 483920** — the code itself, on the button. Tap it and the code is
+  on the clipboard, with Echo still closed and the phone still locked, ready to paste into
+  whatever asked for it. This is here to make up for something Echo takes away: because it
+  keeps nothing in the phone's own SMS log, the keyboard's "paste your code" suggestion can no
+  longer find one. The message stays unread — copying a code isn't reading the text.
+
+  Echo offers this only when there is no doubt which number is meant. A message with two
+  code-shaped numbers in it gets no button, and long numbers — phone numbers, reference
+  numbers — are never mistaken for codes.
+
+- **Picture messages say they arrived.** Echo can't open a picture message yet. Until now that
+  meant it simply never happened: it was delivered to Echo, dropped, and you were never told.
+  Now you get *"Picture message from …"* with the sender's name, so you know to ask them.
+  Nothing is downloaded — the notice is built from the header the carrier already delivered.
+
 ### Privacy (unchanged)
 
 - No INTERNET permission, no Google services, no analytics, no cloud, no accounts. The backup
   goes exactly where you put it and nowhere else.
 - **No new permissions, for any of this.** The file is written through Android's own document
   picker, which hands Echo access to that single file and nothing more. Delivery reports come
-  back from the radio. And answering on the right SIM uses the line named on the message that
-  arrived — Echo still cannot ask the phone what SIMs it has, and does not want to.
+  back from the radio. Answering on the right SIM uses the line named on the message that
+  arrived — Echo still cannot ask the phone what SIMs it has, and does not want to. And the
+  picture-message notice reads only the header the carrier has already handed over: nothing is
+  fetched, because there is nothing Echo could fetch it with.
 
 ---
 

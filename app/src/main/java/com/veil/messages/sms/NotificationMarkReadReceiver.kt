@@ -3,7 +3,6 @@ package com.veil.messages.sms
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.core.app.NotificationManagerCompat
 import com.veil.messages.data.Channel
 import com.veil.messages.data.MessageStore
 import com.veil.messages.data.SecureStore
@@ -20,12 +19,14 @@ class NotificationMarkReadReceiver : BroadcastReceiver() {
         if (intent.action != Notifications.ACTION_MARK_READ) return
 
         val address = intent.getStringExtra(Notifications.EXTRA_ADDRESS) ?: return
-        val notifId = intent.getIntExtra(Notifications.EXTRA_NOTIFICATION_ID, address.hashCode())
 
         SecureStore.init(context)
         MessageStore.load()
         MessageStore.markReadForAddress(Channel.SMS, address)
 
-        NotificationManagerCompat.from(context).cancel(notifId)
+        // Marking read first matters: the thread's notification is now rebuilt from the
+        // unread messages, and the group summary counts them, so both have to be told after
+        // the store says there are none left.
+        Notifications.clearThread(context, address)
     }
 }

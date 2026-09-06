@@ -26,12 +26,16 @@ import kotlinx.coroutines.launch
  * over storing it encrypted in the first place.
  *
  * **The clear is best-effort, and the limit is worth being honest about.** From Android 10 the
- * clipboard can only be read or written by the app in the foreground. So if someone copies a
- * code and immediately switches to their banking app to paste it, Echo cannot reach the
- * clipboard to clear it — the attempt silently does nothing. What this does cover is the
- * common case where Echo is still open, or is returned to later: [clearIfDue] runs on the way
- * back to the foreground and clears anything whose minute elapsed while the app was away.
- * Nothing here can clear a clip while another app is in front.
+ * clipboard can only be *read* by the app in the foreground. Writing is not restricted — the
+ * "Copy 483920" button on a notification puts a code on the clipboard from a broadcast
+ * receiver with Echo closed and the phone locked, and it works. But clearing has to read first,
+ * to be sure the clip is still the one Echo put there rather than something the user copied
+ * since, and that read returns nothing from the background. So if someone copies a code and
+ * immediately switches to their banking app to paste it, Echo cannot reach the clipboard to
+ * clear it — the attempt silently does nothing. What this does cover is the common case where
+ * Echo is still open, or is returned to later: [clearIfDue] runs on the way back to the
+ * foreground and clears anything whose minute elapsed while the app was away. Nothing here can
+ * clear a clip while another app is in front.
  */
 object Clip {
 

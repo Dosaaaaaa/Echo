@@ -198,6 +198,23 @@ fun SettingsScreen(
                     RowDivider()
                     ActionRow(
                         icon = Icons.Filled.BugReport, iconTint = SecondaryText,
+                        title = "Fake an incoming text",
+                        subtitle = "Files and announces one inbound text, the way the radio would. " +
+                            "Tap repeatedly: two ordinary texts, then one with a code, then a " +
+                            "second sender.",
+                        onClick = { toast(DebugTools.fakeIncoming(context)) }
+                    )
+                    RowDivider()
+                    ActionRow(
+                        icon = Icons.Filled.BugReport, iconTint = SecondaryText,
+                        title = "Fake a picture message",
+                        subtitle = "Builds the push a picture message really arrives as and runs " +
+                            "it through the same header parser.",
+                        onClick = { toast(DebugTools.fakeMms(context)) }
+                    )
+                    RowDivider()
+                    ActionRow(
+                        icon = Icons.Filled.BugReport, iconTint = SecondaryText,
                         title = "Replay send reports",
                         subtitle = "Walks the newest message you sent through Sent and then " +
                             "Delivered, using the same broadcasts the radio sends — without a radio.",

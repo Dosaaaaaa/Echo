@@ -10,7 +10,10 @@ import com.veil.messages.data.ContactStore
 import com.veil.messages.data.ImportItem
 import com.veil.messages.data.MessageStore
 import com.veil.messages.data.MsgStatus
+import com.veil.messages.sms.MmsPdu
 import com.veil.messages.sms.SmsStatusReceiver
+import com.veil.messages.util.Contacts
+import com.veil.messages.util.Notifications
 
 /**
  * Developer-only tools, compiled into debug builds only. `src/release` holds a no-op twin
@@ -40,6 +43,23 @@ object DebugTools {
      * import was skipped, so it simply runs on the next launch.
      */
     const val IMPORTS_PHONE_SMS = false
+
+    /**
+     * Whether this build files and announces texts arriving live on the radio.
+     *
+     * **False here, and for the same reason as [IMPORTS_PHONE_SMS].** Echo listens for
+     * `SMS_RECEIVED` as well as `SMS_DELIVER`, so that it works before it is made the default
+     * app — but that also means the debug install, sitting beside the real one with
+     * `RECEIVE_SMS` granted, quietly filed a copy of every text the phone received. A week
+     * after the rig was set up it held real bank alerts and a real person's messages, and
+     * posted a duplicate notification for each of them.
+     *
+     * Fixing the history import left this half in place because it is not an import: each
+     * message arrives one at a time, looking exactly like the thing the rig is for. So the
+     * debug build listens and does nothing, unless it is somehow holding the SMS role — in
+     * which case texts have nowhere else to go and dropping them would lose them for real.
+     */
+    const val RECEIVES_LIVE_SMS = false
 
     private const val MINUTE = 60_000L
     private const val HOUR = 60 * MINUTE
@@ -180,6 +200,68 @@ object DebugTools {
         Handler(Looper.getMainLooper()).postDelayed({ report(SmsStatusReceiver.ACTION_DELIVERED) }, 1_500)
 
         return "Replaying reports for \"" + message.body.take(28) + "\""
+    }
+
+    /**
+     * Fabricates one inbound text, filed and announced exactly the way [SmsReceiver] would.
+     *
+     * The receive path is the one thing the rig cannot try on its own: a real text needs
+     * someone to send one, and everything S04 is about only shows up in a *burst* — three in a
+     * row from the same person, then a fourth from someone else. Waiting for that to happen by
+     * chance is not a test.
+     *
+     * Repeated taps walk the script below, which is built to reach each case in turn: two
+     * ordinary texts (so the notification has to hold both rather than replacing the first),
+     * one carrying a one-time code (the copy button), then one from a second sender (the group
+     * summary, which needs two unread threads before it has anything to summarise).
+     */
+    fun fakeIncoming(context: Context): String {
+        val script = listOf(
+            "+919900012345" to "are you free later?",
+            "+919900012345" to "or tomorrow morning works too",
+            "+919900012345" to "483920 is your one-time code. It expires in 10 minutes.",
+            "VM-ALERTS" to "Your OTP is 771204. Do not share it with anyone."
+        )
+        val (address, body) = script[fakeIndex++ % script.size]
+        // A fresh timestamp every time, so the store's duplicate check never swallows a repeat.
+        MessageStore.addIncoming(Channel.SMS, address, body, System.currentTimeMillis())
+        Notifications.notifyMessage(context, address, Contacts.nameFor(context, address), body)
+        return "Text from " + address + ": " + body.take(28)
+    }
+
+    private var fakeIndex = 0
+
+    /**
+     * Fabricates the WAP push a picture message actually arrives as, and runs it through the
+     * same parser [com.veil.messages.sms.MmsReceiver] uses.
+     *
+     * Not a shortcut straight to the notification: the half worth testing is whether the sender
+     * can be read out of the header at all, and a carrier will not send a picture message on
+     * request.
+     */
+    fun fakeMms(context: Context): String {
+        val address = "+919900067890"
+        val pdu = notificationInd(address + "/TYPE=PLMN")
+        val parsed = MmsPdu.senderOf(pdu)
+        Notifications.notifyMms(context, parsed, parsed?.let { Contacts.nameFor(context, it) })
+        return if (parsed == null) "Header did not parse — posted without a name"
+        else "Picture message from " + parsed
+    }
+
+    /** An M-Notification.ind with the header fields in the order carriers send them. */
+    private fun notificationInd(from: String): ByteArray {
+        val out = ArrayList<Byte>()
+        fun byte(v: Int) = out.add(v.toByte())
+        fun text(s: String) { s.forEach { byte(it.code) }; byte(0) }
+
+        byte(0x8C); byte(0x82)                       // X-Mms-Message-Type = m-notification-ind
+        byte(0x98); text("EchoDebugTransaction")     // X-Mms-Transaction-Id
+        byte(0x8D); byte(0x90)                       // X-Mms-MMS-Version = 1.0
+        byte(0x89); byte(from.length + 2); byte(0x80); text(from)   // From
+        byte(0x8A); byte(0x80)                       // X-Mms-Message-Class = personal
+        byte(0x8E); byte(0x02); byte(0x1D); byte(0x4C)              // X-Mms-Message-Size
+        byte(0x83); text("http://mms.example/echo-debug")           // X-Mms-Content-Location
+        return out.toByteArray()
     }
 
     /**

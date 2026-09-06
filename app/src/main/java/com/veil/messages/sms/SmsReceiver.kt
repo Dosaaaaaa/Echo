@@ -8,6 +8,7 @@ import com.veil.messages.data.Channel
 import com.veil.messages.data.MessageStore
 import com.veil.messages.data.NO_SUBSCRIPTION
 import com.veil.messages.data.SecureStore
+import com.veil.messages.debug.DebugTools
 import com.veil.messages.util.Contacts
 import com.veil.messages.util.Notifications
 
@@ -19,6 +20,17 @@ class SmsReceiver : BroadcastReceiver() {
         if (action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION &&
             action != Telephony.Sms.Intents.SMS_DELIVER_ACTION
         ) return
+        // Whether Echo is the app the platform hands this text to, or merely one of the
+        // listeners the radio broadcast reaches.
+        val isDefault = context.packageName == Telephony.Sms.getDefaultSmsPackage(context)
+
+        // The debug rig listens and files nothing. It runs beside the real install with
+        // RECEIVE_SMS granted, so without this it keeps its own copy of every text the phone
+        // receives — real messages in the one store that is supposed to hold only fabricated
+        // ones, and a second notification for each. Never skipped when Echo does hold the
+        // role: then this broadcast is the only place the message exists.
+        if (!DebugTools.RECEIVES_LIVE_SMS && !isDefault) return
+
         SecureStore.init(context)
         MessageStore.load()
 
@@ -33,7 +45,6 @@ class SmsReceiver : BroadcastReceiver() {
 
         // When Veil is the default app, both SMS_DELIVER and SMS_RECEIVED fire — only
         // notify once. Otherwise SMS_RECEIVED is the only broadcast we get.
-        val isDefault = context.packageName == Telephony.Sms.getDefaultSmsPackage(context)
         val shouldNotify = if (isDefault)
             action == Telephony.Sms.Intents.SMS_DELIVER_ACTION
         else

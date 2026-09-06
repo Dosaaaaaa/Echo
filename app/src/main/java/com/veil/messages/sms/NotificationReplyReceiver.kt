@@ -22,7 +22,7 @@ class NotificationReplyReceiver : BroadcastReceiver() {
         if (intent.action != Notifications.ACTION_REPLY) return
 
         val address = intent.getStringExtra(Notifications.EXTRA_ADDRESS) ?: return
-        val notifId = intent.getIntExtra(Notifications.EXTRA_NOTIFICATION_ID, address.hashCode())
+        val notifId = intent.getIntExtra(Notifications.EXTRA_NOTIFICATION_ID, Notifications.threadId(address))
 
         // Either a canned button payload, or free text from the inline reply field.
         val canned = intent.getStringExtra(Notifications.EXTRA_CANNED_TEXT)

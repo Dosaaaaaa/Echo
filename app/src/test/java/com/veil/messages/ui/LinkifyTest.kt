@@ -1,6 +1,7 @@
 package com.veil.messages.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -107,5 +108,79 @@ class LinkifyTest {
         found.zipWithNext().forEach { (a, b) ->
             assertTrue("$a overlaps $b", a.range.last < b.range.first)
         }
+    }
+
+    // --- One-time codes -----------------------------------------------------------------
+
+    @Test
+    fun `a plain OTP message offers its code`() {
+        assertEquals("483920", Linkify.code("483920 is your one-time code. It expires in 10 minutes."))
+        assertEquals("771204", Linkify.code("Your OTP is 771204. Do not share it with anyone."))
+    }
+
+    @Test
+    fun `a helpline number does not make the code ambiguous`() {
+        // The case a rule counting every digit run gets wrong, and it is an extremely ordinary
+        // message: eleven digits cannot be confused with a six-digit code.
+        assertEquals("483920", Linkify.code("Your OTP is 483920. Call 18001234567 for help"))
+    }
+
+    @Test
+    fun `two code-shaped runs are genuinely ambiguous`() {
+        assertNull(Linkify.code("Codes 1234 and 5678 were both sent"))
+    }
+
+    @Test
+    fun `a message with no code offers nothing`() {
+        assertNull(Linkify.code("are we still on for tomorrow?"))
+        assertNull(Linkify.code("Meet at 7"))
+    }
+
+    @Test
+    fun `a phone number is not a code`() {
+        assertNull(Linkify.code("Call me on +91 99000 12345"))
+        assertNull(Linkify.code("9900012345"))
+    }
+
+    @Test
+    fun `a nine-digit reference is not a code`() {
+        assertNull(Linkify.code("Your reference is 908812334"))
+    }
+
+    @Test
+    fun `an amount is not a code`() {
+        // "2,450.00" has no run of four digits, so it never became a token at all.
+        assertNull(Linkify.code("Rs.2,450.00 was debited"))
+    }
+
+    @Test
+    fun `a date is not a code`() {
+        assertNull(Linkify.code("Due on 15-08-2026"))
+    }
+
+    @Test
+    fun `digits inside a link belong to the link`() {
+        assertNull(Linkify.code("Track it at example.com/order/48392011"))
+    }
+
+    @Test
+    fun `the bank alert offers its last four, which is known and accepted`() {
+        // Not a code, but the rules that exclude it exclude real OTPs too. Pinned so the
+        // trade-off is a decision rather than a surprise.
+        assertEquals(
+            "4417",
+            Linkify.code(
+                "Rs.2,450.00 debited from a/c ending 4417 on 28-08-26. Ref 908812334. " +
+                    "Not you? Report at hdfcbank.com/report"
+            )
+        )
+    }
+
+    @Test
+    fun `the boundaries are four and eight digits`() {
+        assertNull("three digits is not a code", Linkify.code("code 123"))
+        assertEquals("1234", Linkify.code("code 1234"))
+        assertEquals("12345678", Linkify.code("code 12345678"))
+        assertNull("nine digits is too long", Linkify.code("code 123456789"))
     }
 }
