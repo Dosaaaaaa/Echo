@@ -1,5 +1,36 @@
 # Echo — Release Notes
 
+## v1.14-echo — unreleased
+
+### Changed
+
+- **Importing your existing texts no longer stops at 2 000.** Echo used to read the first
+  2 000 messages out of the phone's own SMS log and quietly abandon the rest — on a phone with
+  8 375 texts on it, that is six thousand messages that looked as though they had simply never
+  existed. It now takes all of them. If you imported before, running Settings ▸ **Import
+  existing texts** again picks up what was left behind; messages already here are skipped
+  rather than duplicated.
+
+- **Echo writes far less to your phone.** Every arriving text, every delivery report and every
+  conversation you opened used to re-encrypt and rewrite *every message on the phone* — about
+  a megabyte, to record twenty bytes. Each conversation is now stored on its own, so a text
+  arriving costs the size of that one thread. You will notice it as an app that stays quick
+  as the archive grows, and a phone whose storage is not rewritten wholesale every time
+  somebody texts you.
+
+  Your messages move to the new form once, the first time you open this version. Nothing is
+  thrown away until the new copy has been read back and checked, so an interrupted upgrade —
+  a flat battery halfway through — costs nothing but a second attempt on the next launch.
+
+### Privacy (unchanged)
+
+- No INTERNET permission, no Google services, no analytics, no cloud, no accounts.
+- **No new permissions.** Everything above is a change to how Echo stores what it already had.
+- Conversation files are named after a one-way hash of the number, salted per install, so a
+  listing of Echo's storage is not a list of everyone you have texted.
+
+---
+
 ## v1.13-echo — unreleased
 
 Until now, the messages in Echo had exactly one copy. Backups are off, nothing is written to

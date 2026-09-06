@@ -12,9 +12,13 @@ Echo's visual language and security model but installs as a separate app.
 
 - **Physically offline.** The app declares no `INTERNET` permission, so messages
   cannot be exfiltrated even in principle. SMS arrives over the cellular radio.
-- **Encrypted at rest.** Messages, contacts and the passcode live in
-  `EncryptedSharedPreferences` (AES-256-GCM) with the master key held in the
-  hardware-backed Android Keystore. Nothing is stored in clear.
+- **Encrypted at rest.** Contacts, pins, drafts and the passcode live in
+  `EncryptedSharedPreferences` (AES-256-GCM); conversations live one per file in a
+  directory of their own, each encrypted with AES-256-GCM under a key held in those
+  preferences — so a text arriving rewrites one thread rather than the whole archive.
+  Every key traces back to the hardware-backed Android Keystore. Nothing is stored in
+  clear, and a conversation's file is named after a salted one-way hash of the number,
+  so a directory listing is not a list of who you have texted.
 - **The Locker.** A 6-digit passcode (salted PBKDF2-HMAC-SHA256, never stored in clear)
   plus optional fingerprint/face unlock. The app re-locks when it goes to the
   background, on a configurable auto-lock timeout, and applies escalating

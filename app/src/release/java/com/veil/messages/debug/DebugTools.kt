@@ -28,5 +28,7 @@ object DebugTools {
 
     fun fakeMms(context: Context): String = ""
 
+    fun demoteToOldStore(): String = ""
+
     fun wipeMessages(): String = ""
 }

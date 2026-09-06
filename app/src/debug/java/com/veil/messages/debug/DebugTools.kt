@@ -7,13 +7,17 @@ import android.os.Handler
 import android.os.Looper
 import com.veil.messages.data.Channel
 import com.veil.messages.data.ContactStore
+import com.veil.messages.data.Conversation
 import com.veil.messages.data.ImportItem
 import com.veil.messages.data.MessageStore
 import com.veil.messages.data.MsgStatus
+import com.veil.messages.data.SecureStore
 import com.veil.messages.sms.MmsPdu
 import com.veil.messages.sms.SmsStatusReceiver
 import com.veil.messages.util.Contacts
 import com.veil.messages.util.Notifications
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 
 /**
  * Developer-only tools, compiled into debug builds only. `src/release` holds a no-op twin
@@ -262,6 +266,36 @@ object DebugTools {
         byte(0x8E); byte(0x02); byte(0x1D); byte(0x4C)              // X-Mms-Message-Size
         byte(0x83); text("http://mms.example/echo-debug")           // X-Mms-Content-Location
         return out.toByteArray()
+    }
+
+    /**
+     * Puts the archive back the way it was before S06 — one JSON blob under
+     * `conversations_v1`, no records — so that the next launch runs the migration for real.
+     *
+     * The migration is the risky half of splitting the store, and it is the half a unit test
+     * can only half-answer: `ArchiveMigrationTest` proves the copy is faithful, but not that
+     * the copy happens on a phone, in the encrypted preferences, against a store someone has
+     * actually been using. Without this the only way to see it run is to have been on the old
+     * build yesterday, which is a thing you get exactly one chance at per install.
+     *
+     * Deliberately not destructive on its own terms: what is written back is what is in the
+     * store right now, so the number in the toast is the number the next launch has to come
+     * back with. If something does go wrong, *Seed demo data* rebuilds the rig.
+     */
+    fun demoteToOldStore(): String {
+        val conversations = MessageStore.conversations.value
+        val blob = Json { encodeDefaults = true }
+            .encodeToString(ListSerializer(Conversation.serializer()), conversations)
+        SecureStore.putString(MessageStore.LEGACY_KEY, blob)
+        if (SecureStore.getString(MessageStore.LEGACY_KEY) != blob) {
+            return "Could not write the old store — nothing changed"
+        }
+        // Only once the blob is in place: from here until the next launch there is one copy.
+        SecureStore.remove(MessageStore.SCHEMA_KEY)
+        SecureStore.records.clear()
+        val messages = conversations.sumOf { it.messages.size }
+        return "$messages message(s) in ${conversations.size} thread(s) put back in the old " +
+            "store. Force-stop Echo and reopen — the counts should match."
     }
 
     /**

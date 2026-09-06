@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Restore
@@ -219,6 +220,15 @@ fun SettingsScreen(
                         subtitle = "Walks the newest message you sent through Sent and then " +
                             "Delivered, using the same broadcasts the radio sends — without a radio.",
                         onClick = { toast(DebugTools.replayReports(context)) }
+                    )
+                    RowDivider()
+                    ActionRow(
+                        icon = Icons.Filled.History, iconTint = DangerRed,
+                        title = "Put the old store back",
+                        subtitle = "Writes the archive back as one blob and removes the " +
+                            "per-conversation records, so the next launch migrates for real. " +
+                            "Force-stop Echo afterwards.",
+                        onClick = { toast(DebugTools.demoteToOldStore()) }
                     )
                     RowDivider()
                     ActionRow(

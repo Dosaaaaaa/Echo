@@ -671,27 +671,127 @@ the real install (`cmd package query-activities` confirms the debug manifest doe
 Both sessions rewrite every byte of stored data on a live device. Neither starts
 until S02 is verified.
 
-## S06 · Split the store · `L`
+## S06 · Split the store · `L` — **code complete, device check pending**
 
 Ledger §I. All conversations live as one JSON string under one prefs key, so every
 inbound text, status change and read-flag flip re-encrypts the entire archive.
 
-- [ ] Move to one record per conversation, or a file-backed store. Decide which in
+- [x] Move to one record per conversation, or a file-backed store. Decide which in
       this session and write the reasoning into `CLAUDE.md`.
-- [ ] Make the value type able to hold binary — S14 needs it for MMS parts.
-- [ ] Migration from `conversations_v1`, following the shape of the existing
+- [x] Make the value type able to hold binary — S14 needs it for MMS parts.
+- [x] Migration from `conversations_v1`, following the shape of the existing
       `mergeByThreadKey` migration: run once, write back once, never on every launch.
-- [ ] Raise or remove the 2 000-message import cap once writes are cheap.
-- [ ] Tests: migration from a v1 blob, idempotency on second launch, a store with
+- [x] Raise or remove the 2 000-message import cap once writes are cheap.
+- [x] Tests: migration from a v1 blob, idempotency on second launch, a store with
       one thread, a store with 5 000 messages.
+- [ ] **On-device:** on the debug install — seed, Developer ▸ *Put the old store back*,
+      force-stop, reopen, and confirm the same thread and message counts come back with
+      one file per thread under `no_backup/archive`. Then reopen again and confirm the
+      second launch reads records and does not re-migrate.
 
-**Touches:** `data/MessageStore.kt`, `data/SecureStore.kt`, new migration code,
-`app/src/test/`.
+**Touches:** `data/MessageStore.kt`, `data/SecureStore.kt`, new `data/RecordStore.kt`,
+`sms/SmsImporter.kt`, `ui/SettingsScreen.kt`, the debug rig, and two new test classes.
 
 **Done when:** the debug install migrates a seeded v1 store with no message lost,
 and a second launch is a no-op.
 
 **Risk:** high. Export from the real install before installing this anywhere near it.
+
+### What shipped
+
+- `data/RecordStore.kt` — a directory of independently encrypted records, keyed by a string
+  id, holding `ByteArray`. AES-256-GCM, fresh nonce per write, atomic write-then-rename with
+  an `fsync` before the rename. The full file format is in the KDoc.
+- `data/SecureStore.kt` — now offers two shapes: the existing `EncryptedSharedPreferences`
+  key/value half, and `records`, the archive. The record key is 32 random bytes generated on
+  first run and kept in the preferences, so it is wrapped by the Keystore master key.
+- `data/MessageStore.kt` — every mutation writes the one conversation it changed. `load()`
+  gained the one-time migration and a guard against being run twice.
+- `sms/SmsImporter.kt` — the 2 000-message cap is gone.
+- Settings ▸ Developer ▸ **Put the old store back**, which writes the archive back as a v1
+  blob and clears the records so the migration runs again on the next launch.
+
+### Decisions taken
+
+- **One record per conversation, not per message.** A thread is the unit a change lands in.
+  Per-message records make an append O(1) rather than O(thread), and turn a launch into eight
+  thousand file opens on the phone this is developed against — while forcing every screen to
+  reassemble a conversation before it can draw it. Per-thread costs 20 KB a write against a
+  1 MB archive and changes nothing above the store.
+- **The archive is still held in memory in full**, and still handed to the UI as one
+  `StateFlow<List<Conversation>>`. Only what reaches the disk on a change is different. A
+  lazily-loaded store would have rippled through every screen for no gain: the cost being paid
+  was the writing, not the holding.
+- **The key is a wrapped data key, not a Keystore key used directly** — and that is the whole
+  point of the indirection. S07 was written down as "decrypt with the old key, re-encrypt with
+  the new", which across thousands of records is a migration that can half-finish and leave an
+  archive that is neither. With the records encrypted under a data key that is itself wrapped,
+  S07 re-wraps 32 bytes and touches no message at all. The largest risk in the plan came out
+  of it. `CLAUDE.md` says so where S07 will look.
+- **Record files are named `SHA-256(per-install salt ‖ id)`.** A conversation id is a phone
+  number and file names are encrypted by nothing, so naming records after ids would print an
+  address book into a directory listing. The salt is there because ten digits is a space you
+  can exhaust on a laptop, and it is deliberately *not* part of the GCM AAD: binding names
+  into the ciphertext would have made a lost salt equal a lost archive, where today `readAll`
+  reads every record and takes each id from inside it.
+- **Every record carries its own id inside the ciphertext.** That is what lets the names be
+  one-way and still allow `readAll()` to return a map — and it catches a file copied into
+  another record's slot, which is otherwise a silent way to hand back the wrong thread.
+- **A record that will not decrypt is skipped and left on disk, never deleted.** It is the one
+  case where bytes that cannot be read might still be someone's messages.
+- **The migration proves the copy before deleting the original**, which is the rule the whole
+  session turns on: records are written, read back, and checked for thread count, ids and
+  message count before the marker is set and `conversations_v1` is removed. A migration that
+  cannot write — a full disk is the realistic way — leaves Echo writing the old blob and
+  trying again next launch, rather than declaring success over one copy of a history.
+- **An unreadable v1 blob is left where it is.** There is nothing to carry across, so records
+  take over; but the bytes are not deleted, where before the first arriving text would simply
+  have written over them.
+- **`load()` only does anything once.** This closes the parked item from S03: every receiver
+  called `SecureStore.init` + `MessageStore.load()`, and the second of those re-read the whole
+  store from disk on every broadcast, overwriting the in-memory state the UI and the other
+  receivers shared. Harmless while a load was one blob read; not something to keep now that it
+  is a directory walk. The receivers' calls stay — they cost nothing and they are still what
+  makes a cold-process broadcast correct if `VeilApp` ever stops loading.
+- **Duplicate detection moved to a fingerprint set.** `mergeImports` compared every incoming
+  item against every message already in its thread, which is quadratic and is the real reason
+  the import cap existed. `timestamp|direction|body` in a `HashSet` per thread makes an import
+  linear, and removing the cap affordable.
+- **The import cap is gone rather than raised.** 2 000 of 8 375 messages, with nothing said
+  about the other 6 375 — the missing years looked like they had never existed. There is no
+  number that is honest here except all of them.
+- **`mergeImports` now reports which threads it touched**, so an import writes those and
+  leaves the rest of the archive alone. A thread whose address merely improves to a fuller
+  spelling counts as touched, which is easy to miss: no message was added, but the record on
+  disk is stale.
+- **The Developer rows keep their hardcoded strings.** The string-extraction convention exists
+  so S20 is possible; these are inside `if (DebugTools.ENABLED)`, which folds away in a release
+  build, so extracting them would ship strings for a screen that does not exist and hand a
+  translator four rows nobody can reach.
+
+### Verified
+
+182 unit tests pass (32 new: 16 in `RecordStoreTest`, 16 in `ArchiveMigrationTest`), 0
+failures, 0 skipped, no compiler warnings. Debug and release both build.
+`AndroidManifest.xml` is byte-identical to the previous commit and both merged manifests hold
+the same eight entries — **the store rewrite added no permission.**
+
+The measurement the session exists for, taken in `ArchiveMigrationTest` so it stays true: an
+archive of 5 000 messages across 50 threads is **993 050 bytes** of ciphertext on disk, and
+recording one arriving text now rewrites **20 034** of them — one file, 2%. Before, it was all
+of it, on the main thread, for every text, every delivery report and every conversation opened.
+
+The migration is tested where it is dangerous rather than where it is convenient: `migrate`
+takes its `RecordStore` as a parameter, so a v1 blob of 5 000 messages, a second launch, a
+half-written earlier attempt, a directory that cannot be written to, an unparseable blob and a
+record that has been altered on disk all run in a JVM test.
+
+**Not verified here: the phone.** No device was attached for this session, so the migration
+has not yet been watched running against a real encrypted store — which is exactly the half a
+unit test cannot answer, and the reason for the unticked box above. Settings ▸ Developer ▸
+*Put the old store back* exists to make that check repeatable rather than a one-shot you get
+on the day you upgrade. Until it has been run, this session is not done and nothing should be
+promoted to the real install.
 
 ## S07 · The passcode protects the data · `L`
 
@@ -702,9 +802,14 @@ derivation, and its hash lives inside the store the key already opened.
 - [ ] PBKDF2 the passcode into a key-encryption key (the 210 000-round helper already
       exists in `LockState`), use it to unwrap a random data key, hold the data key in
       memory only while unlocked.
-- [ ] One-shot re-key migration at the next successful PIN entry: decrypt with the old
-      key, re-encrypt with the new. Follow the pattern already used to upgrade legacy
-      single-round SHA-256 PIN hashes.
+- [ ] One-shot migration at the next successful PIN entry. **S06 turned this from a re-key
+      into a re-wrap:** the records are already encrypted under a random data key that lives
+      wrapped under `archive_key_v1`, so this unwraps those 32 bytes and wraps them again
+      under the passcode-derived key. No message is re-encrypted, so the migration cannot
+      half-finish across an archive of thousands. Follow the pattern already used to upgrade
+      legacy single-round SHA-256 PIN hashes.
+- [ ] **Delete the Keystore-wrapped copy of the data key** once the passcode-wrapped one is
+      written and read back. Leaving it is leaving the front door open behind the new lock.
 - [ ] Handle the change-passcode path — re-wrap the data key, never re-encrypt the data.
 - [ ] Decide what `SmsReceiver` does when a text arrives while locked. This is the
       real design question of the session: the data key is unavailable, so either
@@ -952,15 +1057,14 @@ session above, or delete it.
   declared unconditionally in `androidx.core`'s own manifest. Nothing in this codebase can
   drop it short of `tools:node="remove"`. _(corrected in S03)_
 
-- **Every receiver opens the store with `SecureStore.init` + `MessageStore.load()`, and
-  none of them needs to.** `Application.onCreate` is guaranteed to run before any component
-  in the process, and it already loads every store — so each of those calls is a re-read
-  from disk that overwrites in-memory state. Harmless today (all four receivers run on the
-  main thread, as does the UI, so they serialise), but `load()` is the one store entry point
-  that is *not* `synchronized`, and it now runs once per part per report rather than once per
-  notification action. Fold it into S06, which rewrites this file anyway: either give
-  `MessageStore` an "already loaded" guard or make `load()` take the same lock as the writers.
-  _(found in S03)_
+- ~~**Every receiver opens the store with `SecureStore.init` + `MessageStore.load()`, and
+  none of them needs to.**~~ — **fixed in S06.** `Application.onCreate` runs before any
+  component in the process and already loads every store, so each of those calls was a re-read
+  from disk that overwrote the in-memory state the UI and the other receivers shared —
+  harmless while a load was one blob read on the main thread, and not something to keep now
+  that it is a directory walk. `load()` now takes the writers' lock *and* returns immediately
+  after the first call. The receivers' calls stay: they cost nothing and they are still what
+  makes a cold-process broadcast correct. _(found in S03, closed in S06)_
 
 - ~~**The debug rig captures real incoming texts.**~~ — **fixed in S04.** `SMS_RECEIVED`
   goes to every app holding `RECEIVE_SMS`, not only the default one, so a text arriving while

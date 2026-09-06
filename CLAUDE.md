@@ -93,19 +93,82 @@ object SomeStore {
 }
 ```
 
-- All persistence goes through `SecureStore` (encrypted, AES-256-GCM).
+- All persistence goes through `SecureStore` (encrypted, AES-256-GCM) — the key/value half
+  for small things, `SecureStore.records` for the archive. See below.
 - Mutations produce **fresh immutable objects** so Compose recomposes reliably.
 - Writes are `synchronized(lock)` — receivers call these off the main thread.
 - `VeilApp.onCreate` calls `refresh()` on every store. A new store must be added there.
 - Broadcast receivers must call `SecureStore.init(context)` themselves — they can
   run in a cold process with no Activity.
 
+### Where the archive lives
+
+Two shapes of storage, and it matters which one a new store uses:
+
+| | `SecureStore.getString` / `putString` | `SecureStore.records` |
+| --- | --- | --- |
+| Backed by | `EncryptedSharedPreferences` | a directory of AES-256-GCM files, one per record |
+| Value type | `String` | `ByteArray` |
+| A write costs | the whole value, re-encrypted | that one record |
+| Use for | the passcode hash, pins, drafts, quick replies, contacts, setup flags | conversations, and MMS parts in S14 |
+
+Everything used to be the left-hand column, the conversations included: one JSON string under
+`conversations_v1`. That meant every arriving text, every delivery report and every read-flag
+flip re-encrypted and rewrote **every message on the phone** — a megabyte of ciphertext, on
+the main thread, to record twenty bytes. S06 moved the conversations out into `RecordStore`.
+
+**One record per conversation, not per message.** A thread is the unit a change actually lands
+in: a text arrives in one, a read flag flips in one, a delivery report moves one. Per-message
+records would make an append O(1) instead of O(thread) but turn a launch into eight thousand
+file opens, and every screen would have to reassemble a conversation before it could draw it.
+Per-thread costs 20 KB a write against a 1 MB archive, and changes nothing above the store.
+
+**The whole archive is still held in memory and still handed to the UI as one
+`StateFlow<List<Conversation>>`.** Only what reaches the disk on a change is different. A
+lazily-loaded store is a much larger change that would touch every screen, and the cost being
+paid was the writing, not the holding.
+
+Three things about `RecordStore` are worth knowing before using it:
+
+- **Record files are named `SHA-256(per-install salt ‖ id)`.** A conversation id is a phone
+  number, and file names are not encrypted by anything — naming records after their ids would
+  print an address book into a directory listing, and an unsalted hash of ten digits is a
+  space you can exhaust on a laptop.
+- **Every record carries its own id inside the ciphertext**, which is what lets `readAll()`
+  return a map when the names are one-way, and what catches a file copied into another
+  record's slot.
+- **A record that will not decrypt is skipped and left on disk**, never deleted. It stays out
+  of the app's way without destroying bytes that might still be someone's messages.
+
+The archive key is 32 random bytes under `archive_key_v1` in the encrypted preferences — so
+today it is protected by the Keystore master key, exactly as the messages were before they
+moved. **That is the hole S07 closes**, and the reason for the indirection: when the key
+becomes one derived from the passcode, S07 unwraps those 32 bytes and wraps them again. The
+records themselves are never touched, so a re-key cannot half-finish across an archive of
+thousands of messages.
+
+### Migrations rewrite a real archive — verify before you delete
+
+`MessageStore.load()` is the model. The single copy of someone's history is never deleted
+until a second, readable copy has been *proved* to exist:
+
+1. Write the new form. An interrupted attempt leaves a partial directory, but the marker is
+   not set, so the next launch starts over from the old form — which is still there.
+2. Read the new form back and check it against what went in.
+3. Only then set the marker and delete the old.
+
+If the check fails, Echo keeps writing the old form and tries again next launch. Migration
+logic takes its store as a parameter (`migrate(legacyJson, records)`) so that the whole of it
+— including an archive of five thousand messages — runs in a JVM unit test rather than being
+discovered on the phone that matters. Settings ▸ Developer ▸ *Put the old store back* replays
+it on the rig.
+
 ### Navigation is hand-rolled
 
 `MainActivity` keeps a `mutableStateListOf<Screen>` back stack with `push` / `pop` /
-`replaceTop`. `androidx.navigation:navigation-compose` is a declared dependency but
-**is not used anywhere** — either adopt it deliberately or drop the dependency;
-don't half-migrate.
+`replaceTop`. `androidx.navigation:navigation-compose` was a declared dependency that nothing
+imported; it has been dropped rather than half-adopted. Adding it back is a deliberate
+migration of the whole back stack, not a convenience for one screen.
 
 ### Identity of a person
 
