@@ -4,22 +4,20 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.MessageDigest
 
 /**
- * The locker's behaviour, pinned **before S07 rewrites it**.
- *
- * S07 changes how the passcode turns into a key — deriving the store's data key from the PIN
- * instead of leaving it to a Keystore key the PIN never touches. That is the right change and
- * it is also the riskiest in the plan: a mistake there is an unopenable archive. These tests
- * exist so that whatever S07 alters, the properties below either still hold or fail loudly.
+ * The locker's behaviour. Written before S07 rewrote it, and kept through the rewrite — which
+ * is the point: the KDF, the legacy hash it migrates from, the hex encoding, the cooldown
+ * schedule and the clock-tamper clamp all still hold, and the one test that pinned a *bug*
+ * now pins its answer instead.
  *
  * Only the pure parts are reachable: everything stateful goes through `SecureStore`, which
- * needs an Android context. The KDF, the legacy hash it migrates from, the hex encoding of
- * both, the cooldown schedule and the clock-tamper clamp are all pure, and are the parts worth
- * protecting.
+ * needs an Android context. What the passcode now does with the archive key lives in
+ * `ArchiveKeyTest`, which is pure for exactly that reason.
  */
 class LockStateTest {
 
@@ -92,30 +90,51 @@ class LockStateTest {
     }
 
     @Test
-    fun `corrupt hex fails two different ways, and neither is caught`() = with(LockState) {
-        // Pinning a sharp edge rather than endorsing it. `fromHex` handles damage
-        // inconsistently, and `verifyPin` guards against neither outcome:
+    fun `corrupt hex has one answer now, and it is null`() = with(LockState) {
+        // This test used to pin two different wrong behaviours, which is why it was written:
         //
-        //   - invalid characters throw NumberFormatException, which propagates straight out
-        //     of verifyPin and crashes the passcode screen — a corrupted store becomes a
-        //     crash loop with no way back in;
-        //   - an odd number of characters throws nothing at all. It decodes the trailing
-        //     nibble as a whole byte, silently producing the wrong salt or hash, and the user
-        //     is simply told their passcode is wrong forever.
+        //   - invalid characters threw NumberFormatException straight out of verifyPin and
+        //     crashed the passcode screen, so a damaged store was a crash loop with no way in;
+        //   - an odd number of characters threw nothing and decoded the trailing nibble as a
+        //     whole byte, handing back a plausible wrong array — so the user was told the
+        //     right passcode was wrong, forever.
         //
-        // S07 rewrites this area and should give both cases one answer. See PLAN.md.
+        // Both are the same failure, and it is not "wrong passcode": it is "this cannot be
+        // checked". Returning null is what lets verifyPin say so.
+        assertNull("invalid characters", "zz".fromHex())
+        assertNull("a stray character mid-string", "ab0zcd".fromHex())
+        assertNull("odd length", "abc".fromHex())
+        assertNull("a single nibble", "f".fromHex())
+        assertNull("unicode that isn't hex", "ab¾".fromHex())
 
-        var threw = false
-        try {
-            "zz".fromHex()
-        } catch (e: NumberFormatException) {
-            threw = true
-        }
-        assertTrue("invalid characters throw", threw)
+        // Uppercase is still hex. Nothing writes it, but refusing to read it would turn a
+        // store written by hand during a repair into an unopenable one.
+        assertArrayEquals(byteArrayOf(0xAB.toByte(), 0xCD.toByte()), "ABcd".fromHex())
+        assertArrayEquals(ByteArray(0), "".fromHex())
+    }
 
-        // Odd length: three hex characters quietly become two bytes.
-        assertArrayEquals(byteArrayOf(0xAB.toByte(), 0x0C), "abc".fromHex())
-        assertArrayEquals(byteArrayOf(0x0F), "f".fromHex())
+    // --- The key-encryption key -------------------------------------------------------
+
+    @Test
+    fun `the key-encryption key is derived from the master, never equal to it`() {
+        // The master is what a pre-S07 install stored as its passcode hash. If the KEK were
+        // the master itself, that stored hash would have been the archive key sitting in the
+        // preferences in plain sight — which is the whole thing this session removes.
+        val master = LockState.pbkdf2("123456", salt)
+        val kek = LockState.kekOf(master)
+        assertEquals("256 bits", 32, kek.size)
+        assertFalse("the KEK must not be the master", MessageDigest.isEqual(master, kek))
+        assertArrayEquals("and it must be deterministic", kek, LockState.kekOf(master))
+    }
+
+    @Test
+    fun `a different passcode gives a different key-encryption key`() {
+        assertFalse(
+            MessageDigest.isEqual(
+                LockState.kekOf(LockState.pbkdf2("123456", salt)),
+                LockState.kekOf(LockState.pbkdf2("123457", salt))
+            )
+        )
     }
 
     // --- The cooldown schedule --------------------------------------------------------

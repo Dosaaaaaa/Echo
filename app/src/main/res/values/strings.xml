@@ -41,6 +41,29 @@
         <item quantity="other">Across %1$d conversations</item>
     </plurals>
 
+    <!-- The locker. -->
+    <string name="lock_title_enter">Enter Passcode</string>
+    <string name="lock_title_create">Create Passcode</string>
+    <string name="lock_title_confirm">Confirm Passcode</string>
+    <string name="lock_wrong">Incorrect passcode</string>
+    <!-- 1: how many guesses are left before the cooldown starts. -->
+    <plurals name="lock_wrong_with_tries">
+        <item quantity="one">Incorrect — %1$d try left</item>
+        <item quantity="other">Incorrect — %1$d tries left</item>
+    </plurals>
+    <string name="lock_mismatch">Passcodes didn\'t match</string>
+    <!-- 1: seconds remaining in the cooldown. -->
+    <string name="lock_cooldown">Too many attempts · try again in %1$ds</string>
+    <!-- Shown when the passcode cannot be checked at all, rather than checked and refused.
+         Deliberately not "wrong passcode": trying again will never help. -->
+    <string name="lock_damaged">Echo can\'t check your passcode — the record of it is damaged. Your messages are still here. Restore a backup on a fresh install to reach them.</string>
+    <string name="lock_change_failed">Couldn\'t change your passcode. The old one still works.</string>
+    <string name="lock_biometric">Unlock with biometrics</string>
+    <string name="lock_delete_digit">Delete</string>
+    <string name="lock_biometric_title">Unlock Echo</string>
+    <string name="lock_biometric_subtitle">Use biometrics to open your messages</string>
+    <string name="lock_biometric_fallback">Use Passcode</string>
+
     <!-- A picture message Echo cannot open yet. 1: who it is from. -->
     <string name="mms_from">Picture message from %1$s</string>
     <string name="mms_unknown_sender">Picture message</string>

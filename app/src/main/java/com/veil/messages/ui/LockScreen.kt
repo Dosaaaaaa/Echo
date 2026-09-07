@@ -19,10 +19,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.veil.messages.R
 import com.veil.messages.lock.LockState
 import com.veil.messages.ui.theme.AccentGradient
 import com.veil.messages.ui.theme.DangerRed
@@ -35,6 +39,10 @@ private const val PIN_LEN = 6
 /**
  * The locker UI. When [hasPin] is false it runs a two-step "create PIN" flow;
  * otherwise it asks for the existing PIN. [onPinEntered] returns true to accept.
+ *
+ * Since S07 a refusal from [onPinEntered] can mean one of two different things, and the screen
+ * has to say which: a passcode that was checked and is wrong, or one that could not be checked
+ * at all. The second is not answered by trying again, so it does not pretend to be.
  */
 @Composable
 fun LockScreen(
@@ -42,9 +50,11 @@ fun LockScreen(
     onPinEntered: (String) -> Boolean,
     onBiometric: (() -> Unit)?
 ) {
+    val context = LocalContext.current
     var entry by remember { mutableStateOf("") }
     var firstPin by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    val damaged by LockState.damaged.collectAsState()
 
     // Passcode attempt throttling: when locked out, block input and count down.
     val lockoutUntil by LockState.lockoutUntil.collectAsState()
@@ -61,9 +71,9 @@ fun LockScreen(
     LaunchedEffect(lockedOut) { if (lockedOut) entry = "" }
 
     val title = when {
-        hasPin -> "Enter Passcode"
-        firstPin == null -> "Create Passcode"
-        else -> "Confirm Passcode"
+        hasPin -> stringResource(R.string.lock_title_enter)
+        firstPin == null -> stringResource(R.string.lock_title_create)
+        else -> stringResource(R.string.lock_title_confirm)
     }
 
     fun submit(pin: String) {
@@ -71,13 +81,22 @@ fun LockScreen(
             if (!onPinEntered(pin)) {
                 entry = ""
                 val left = LockState.FREE_ATTEMPTS - LockState.attempts.value
-                error = if (left in 1 until LockState.FREE_ATTEMPTS) "Incorrect — $left tries left"
-                else "Incorrect passcode"
+                error = if (left in 1 until LockState.FREE_ATTEMPTS)
+                    context.resources.getQuantityString(R.plurals.lock_wrong_with_tries, left, left)
+                else context.getString(R.string.lock_wrong)
             }
         } else {
             if (firstPin == null) { firstPin = pin; entry = ""; error = null }
-            else if (firstPin == pin) { onPinEntered(pin) }
-            else { error = "Passcodes didn't match"; firstPin = null; entry = "" }
+            // A refusal here is a passcode that could not be *changed* — the archive key would
+            // not re-wrap — so the old one is still the way in and saying so is the only honest
+            // thing on screen.
+            else if (firstPin == pin) {
+                if (!onPinEntered(pin)) {
+                    error = context.getString(R.string.lock_change_failed)
+                    firstPin = null
+                    entry = ""
+                }
+            } else { error = context.getString(R.string.lock_mismatch); firstPin = null; entry = "" }
         }
     }
 
@@ -90,7 +109,10 @@ fun LockScreen(
     }
 
     val statusMsg = when {
-        lockedOut -> "Too many attempts · try again in ${remainingSec}s"
+        lockedOut -> stringResource(R.string.lock_cooldown, remainingSec.toInt())
+        // A damaged locker outranks "incorrect": it is the reason the passcode is being
+        // refused, and it is the one message here that another guess will not change.
+        damaged && hasPin -> stringResource(R.string.lock_damaged)
         else -> error
     }
     val onBackspace = { entry = entry.dropLast(1); error = null }
@@ -215,7 +237,10 @@ private fun PinDots(filled: Int) {
 /** Always occupies a line so the keypad doesn't jump when an error appears. */
 @Composable
 private fun StatusLine(message: String?) {
-    Text(message ?: " ", color = DangerRed, fontSize = 14.sp)
+    Text(
+        message ?: " ", color = DangerRed, fontSize = 14.sp,
+        textAlign = TextAlign.Center
+    )
 }
 
 @Composable
@@ -246,7 +271,8 @@ private fun Keypad(
             Box(Modifier.size(keySize), contentAlignment = Alignment.Center) {
                 if (showBiometric) {
                     Icon(
-                        Icons.Filled.Fingerprint, contentDescription = "Unlock with biometrics",
+                        Icons.Filled.Fingerprint,
+                        contentDescription = stringResource(R.string.lock_biometric),
                         tint = iMessageBlue,
                         modifier = Modifier.size(keySize / 2).clickable { onBiometric() }
                     )
@@ -256,7 +282,8 @@ private fun Keypad(
             Box(Modifier.size(keySize), contentAlignment = Alignment.Center) {
                 if (showBackspace) {
                     Icon(
-                        Icons.AutoMirrored.Filled.Backspace, contentDescription = "Delete",
+                        Icons.AutoMirrored.Filled.Backspace,
+                        contentDescription = stringResource(R.string.lock_delete_digit),
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(keySize / 2.6f).clickable { onBackspace() }
                     )

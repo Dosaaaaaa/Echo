@@ -2,7 +2,46 @@
 
 ## v1.14-echo — unreleased
 
+Your passcode used to decide whether the app opened. It did not touch the messages: those were
+encrypted under a key the phone handed over to anything asking on Echo's behalf, whether or not
+anyone had typed six digits. This release makes the passcode the key.
+
+### New
+
+- **Your messages are now locked with your passcode, not just hidden behind it.** Echo unwraps
+  the key from your PIN when you unlock, and forgets it again the moment it locks. While Echo
+  is locked, the conversations on your phone are unreadable — not by another app, not by
+  someone who has taken the phone, not by Echo itself.
+
+  This happens once, the first time you enter your passcode on this version. Nothing is
+  re-encrypted and no message is rewritten — only the key is put behind your PIN, so the
+  change takes an instant however many messages you have. The old key is deleted only after
+  the new arrangement has been checked; if anything goes wrong, Echo carries on as it was.
+
+- **Texts that arrive while Echo is locked are kept, not lost.** With the key put away, there
+  is nothing to write a message with — so an arriving text is sealed into a queue that a
+  locked Echo can add to and cannot read back, and is filed into your conversations the next
+  time you unlock. Replies you send from the notification, "Mark as read", and delivery reports
+  all wait in the same queue and land in the right order.
+
+  The notification is unchanged from your side. Three texts arriving while your phone is in
+  your pocket still make one notification holding all three.
+
+- **Fingerprint unlock still opens your messages.** Your key is kept a second time under a
+  fingerprint-protected key that the phone's secure hardware will not release without you. Add
+  a new fingerprint and that copy is destroyed by the phone itself — Echo notices and asks for
+  your passcode.
+
 ### Changed
+
+- **Changing your passcode is instant and cannot lose anything.** It re-locks the key, not the
+  messages. If the new passcode can't be put in place for any reason, Echo says so and your
+  old one still works.
+
+- **A damaged locker now says so.** If the record of your passcode were ever corrupted, older
+  builds either crashed on the passcode screen or told you the right passcode was wrong,
+  forever. That whole class of failure is gone — there is no separate record of your passcode
+  any more, because your messages opening *is* the check.
 
 - **Importing your existing texts no longer stops at 2 000.** Echo used to read the first
   2 000 messages out of the phone's own SMS log and quietly abandon the rest — on a phone with
@@ -27,7 +66,18 @@
 - No INTERNET permission, no Google services, no analytics, no cloud, no accounts.
 - **No new permissions.** Everything above is a change to how Echo stores what it already had.
 - Conversation files are named after a one-way hash of the number, salted per install, so a
-  listing of Echo's storage is not a list of everyone you have texted.
+  listing of Echo's storage is not a list of everyone you have texted. That salt is now kept
+  with your key, so it is behind your passcode too.
+
+### Worth being plain about
+
+- **A six-digit passcode is a million guesses.** Echo makes each one slow, and the key can't be
+  taken off the phone to be attacked on a faster machine. But if someone has full control of
+  your unlocked phone's operating system, six digits is what stands between them and your
+  messages. A longer passcode would be better and is not something Echo offers yet.
+- Your contacts, pinned threads, quick replies and unsent drafts are still protected by the
+  phone's own key store rather than by your passcode. They cannot be read off a copy of Echo's
+  storage; they are just not behind the PIN the way your messages now are.
 
 ---
 

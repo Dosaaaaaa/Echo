@@ -8,15 +8,18 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.veil.messages.R
+import com.veil.messages.data.ArchiveKey
 import com.veil.messages.data.Channel
 import com.veil.messages.data.Message
 import com.veil.messages.data.MessageStore
+import com.veil.messages.data.NO_SUBSCRIPTION
 import com.veil.messages.data.PhoneNumbers
 import com.veil.messages.data.QuickReplies
 import com.veil.messages.sms.NotificationCopyCodeReceiver
@@ -24,7 +27,24 @@ import com.veil.messages.sms.NotificationMarkReadReceiver
 import com.veil.messages.sms.NotificationReplyReceiver
 import com.veil.messages.ui.Linkify
 
-/** Posts a heads-up notification when a new text arrives. Fully local. */
+/**
+ * Posts a heads-up notification when a new text arrives. Fully local.
+ *
+ * ## When the archive is locked, the shade is the store
+ *
+ * A thread's notification replays the messages the user has not read yet, and until S07 those
+ * came straight out of [MessageStore]. Since S07 the archive is closed while Echo is locked,
+ * which is exactly when texts arrive — so reading it would give an empty answer and three
+ * texts in a row would once again show only the third, which is the bug S04 exists to have
+ * fixed.
+ *
+ * The repair is to ask the component that already holds the answer. Android keeps the
+ * notification that is currently on screen, and hands an app back its own through
+ * `getActiveNotifications()` — no permission, nothing stored, and nothing readable by anyone
+ * who could not already see the shade. So while the archive is locked, what a thread is
+ * showing is read out of the shade, added to, and posted again; the same for the summary's
+ * counts. When Echo is unlocked the store is the truth, as before.
+ */
 object Notifications {
 
     private const val CHANNEL_ID = "echo_messages"
@@ -56,6 +76,17 @@ object Notifications {
     const val EXTRA_CANNED_TEXT = "extra_canned_text"
     /** The one-time code a copy button puts on the clipboard. */
     const val EXTRA_CODE = "extra_code"
+
+    /**
+     * The SIM the text being replied to came in on.
+     *
+     * Carried on the notification because the shade's reply button is used with the app
+     * locked, and a locked archive has no thread to look the line up in. The subscription id
+     * was in the broadcast that delivered the text, so the cheapest place to keep it is on the
+     * notification that text produced — no permission, no store, and correct even when the
+     * reply happens hours later in a cold process.
+     */
+    const val EXTRA_SUBSCRIPTION_ID = "extra_subscription_id"
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -129,15 +160,30 @@ object Notifications {
      * direct-reply field, a "Mark as read" button that clears the thread without opening the
      * app, and either a copy-the-code button or a tap-to-send canned reply.
      */
-    fun notifyMessage(context: Context, address: String, sender: String, body: String) {
-        val stored = MessageStore.conversation(MessageStore.conversationId(Channel.SMS, address))
-        val unread = shadeMessages(stored?.messages.orEmpty())
-        // The store is the source of truth, but a caller that has not written to it yet — or a
-        // message already marked read — must still produce a notification about something.
-        val lines = if (unread.isEmpty()) listOf(body to System.currentTimeMillis())
-        else unread.map { it.body to it.timestamp }
+    fun notifyMessage(
+        context: Context,
+        address: String,
+        sender: String,
+        body: String,
+        subscriptionId: Int = NO_SUBSCRIPTION
+    ) {
+        val lines = if (ArchiveKey.isOpen) {
+            val stored = MessageStore.conversation(MessageStore.conversationId(Channel.SMS, address))
+            shadeMessages(stored?.messages.orEmpty()).map { it.body to it.timestamp }
+        } else {
+            // Locked: this text is in the spool and unreadable, so what the shade is already
+            // showing for this person is the record of the burst it belongs to.
+            standingLines(context, address) + (body to System.currentTimeMillis())
+        }
+        // A caller that has not written to the store yet — or a message already marked read —
+        // must still produce a notification about something.
+        val shown = if (lines.isEmpty()) listOf(body to System.currentTimeMillis())
+        else lines.takeLast(MAX_SHADE_MESSAGES)
 
-        post(context, address, sender, lines, code = codeFor(lines.map { it.first }))
+        post(
+            context, address, sender, shown,
+            code = codeFor(shown.map { it.first }), subscriptionId = subscriptionId
+        )
         refreshSummary(context)
     }
 
@@ -210,11 +256,17 @@ object Notifications {
      * having read the text it came in.
      */
     fun showCodeCopied(context: Context, address: String, sender: String) {
-        val stored = MessageStore.conversation(MessageStore.conversationId(Channel.SMS, address))
-        val unread = shadeMessages(stored?.messages.orEmpty())
-        if (unread.isEmpty()) return
+        val lines = if (ArchiveKey.isOpen) {
+            val stored = MessageStore.conversation(MessageStore.conversationId(Channel.SMS, address))
+            shadeMessages(stored?.messages.orEmpty()).map { it.body to it.timestamp }
+        } else {
+            // Copying a code is the one shade action deliberately usable with everything
+            // locked, so this is the path it normally takes.
+            standingLines(context, address)
+        }
+        if (lines.isEmpty()) return
         post(
-            context, address, sender, unread.map { it.body to it.timestamp },
+            context, address, sender, lines,
             code = null, subText = context.getString(R.string.notification_code_copied), alertAgain = false
         )
     }
@@ -255,12 +307,19 @@ object Notifications {
     fun refreshSummary(context: Context) {
         if (!canPost(context)) return
         val manager = NotificationManagerCompat.from(context)
-        val threads = MessageStore.conversations.value.filter { it.hasUnread }
-        if (threads.isEmpty()) {
+        // Locked, the store knows of no unread anything — and cancelling the summary would
+        // take every thread notification under it down with it, which is the rule this
+        // function's comment calls load-bearing. The shade counts itself instead.
+        val (messages, threadCount) = if (ArchiveKey.isOpen) {
+            val threads = MessageStore.conversations.value.filter { it.hasUnread }
+            threads.sumOf { it.unreadCount } to threads.size
+        } else {
+            standingCounts(context)
+        }
+        if (threadCount == 0) {
             runCatching { manager.cancel(SUMMARY_ID) }
             return
         }
-        val messages = threads.sumOf { it.unreadCount }
         val summary = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(
@@ -268,7 +327,7 @@ object Notifications {
             )
             .setContentText(
                 context.resources.getQuantityString(
-                    R.plurals.notification_summary_threads, threads.size, threads.size
+                    R.plurals.notification_summary_threads, threadCount, threadCount
                 )
             )
             .setColor(ACCENT_COLOR)
@@ -294,7 +353,8 @@ object Notifications {
         lines: List<Pair<String, Long>>,
         code: String?,
         subText: String? = null,
-        alertAgain: Boolean = true
+        alertAgain: Boolean = true,
+        subscriptionId: Int = NO_SUBSCRIPTION
     ) {
         if (!canPost(context)) return
         ensureChannel(context)
@@ -335,7 +395,7 @@ object Notifications {
             .setContentIntent(contentPending)
             .setGroup(GROUP_KEY)
             .setOnlyAlertOnce(!alertAgain)
-            .addAction(replyAction(context, address, notifId))
+            .addAction(replyAction(context, address, notifId, subscriptionId))
             .addAction(markReadAction(context, address, notifId))
 
         // A burst of texts is one notification with several messages in it; the count keeps
@@ -351,7 +411,7 @@ object Notifications {
             builder.addAction(copyCodeAction(context, address, notifId, code))
         } else {
             QuickReplies.current().take(1).forEachIndexed { i, text ->
-                builder.addAction(cannedAction(context, address, notifId, text, i))
+                builder.addAction(cannedAction(context, address, notifId, text, i, subscriptionId))
             }
         }
 
@@ -359,6 +419,56 @@ object Notifications {
             NotificationManagerCompat.from(context).notify(notifId, builder.build())
         }
     }
+
+    /**
+     * What this person's notification is already showing, oldest first.
+     *
+     * Only used while the archive is locked, where it stands in for the unread messages the
+     * store would otherwise supply. Messages attributed to anyone but the sender are dropped —
+     * a "you replied" confirmation posts under the same id, and echoing the user's own reply
+     * back at them as an unread text would be worse than showing nothing.
+     */
+    private fun standingLines(context: Context, address: String): List<Pair<String, Long>> {
+        val key = PhoneNumbers.key(address)
+        val existing = activeNotifications(context).firstOrNull { it.id == threadId(address) }
+            ?: return emptyList()
+        val style = runCatching {
+            NotificationCompat.MessagingStyle
+                .extractMessagingStyleFromNotification(existing.notification)
+        }.getOrNull() ?: return emptyList()
+        return style.messages
+            .filter { it.person?.key == key }
+            .map { (it.text?.toString() ?: "") to it.timestamp }
+            .filter { it.first.isNotEmpty() }
+    }
+
+    /**
+     * How many unread messages, across how many people, the shade is currently showing.
+     *
+     * The locked stand-in for counting the store. It counts only the notifications inside the
+     * message group, which is what the summary is a summary of — the picture-message notice
+     * and the reply confirmation are deliberately outside it and are not conversations.
+     */
+    private fun standingCounts(context: Context): Pair<Int, Int> {
+        val threads = activeNotifications(context)
+            .filter { it.id != SUMMARY_ID && NotificationCompat.getGroup(it.notification) == GROUP_KEY }
+        val messages = threads.sumOf { active ->
+            runCatching {
+                NotificationCompat.MessagingStyle
+                    .extractMessagingStyleFromNotification(active.notification)
+                    ?.messages?.size ?: 1
+            }.getOrDefault(1)
+        }
+        return messages to threads.size
+    }
+
+    /**
+     * Echo's own notifications, as the system currently holds them. Needs no permission — an
+     * app is only ever handed back what it posted itself.
+     */
+    private fun activeNotifications(context: Context): List<StatusBarNotification> = runCatching {
+        context.getSystemService(NotificationManager::class.java)?.activeNotifications?.toList()
+    }.getOrNull().orEmpty()
 
     /** Opens Echo from the shade. The app decides where to land; the notification only asks. */
     private fun launchPending(context: Context, requestCode: Int): PendingIntent {
@@ -381,12 +491,19 @@ object Notifications {
             .apply { contentIntent?.let { setContentIntent(it) } }
             .build()
 
-    private fun replyIntent(context: Context, address: String, notifId: Int, requestCode: Int): PendingIntent {
+    private fun replyIntent(
+        context: Context,
+        address: String,
+        notifId: Int,
+        requestCode: Int,
+        subscriptionId: Int
+    ): PendingIntent {
         val intent = Intent(context, NotificationReplyReceiver::class.java).apply {
             action = ACTION_REPLY
             setPackage(context.packageName)
             putExtra(EXTRA_ADDRESS, address)
             putExtra(EXTRA_NOTIFICATION_ID, notifId)
+            putExtra(EXTRA_SUBSCRIPTION_ID, subscriptionId)
         }
         // RemoteInput requires a mutable PendingIntent so the system can inject the typed text.
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
@@ -394,12 +511,14 @@ object Notifications {
         return PendingIntent.getBroadcast(context, requestCode, intent, flags)
     }
 
-    private fun replyAction(context: Context, address: String, notifId: Int): NotificationCompat.Action {
+    private fun replyAction(
+        context: Context, address: String, notifId: Int, subscriptionId: Int
+    ): NotificationCompat.Action {
         val label = context.getString(R.string.notification_reply)
         val remoteInput = RemoteInput.Builder(KEY_REPLY_TEXT).setLabel(label).build()
         return NotificationCompat.Action.Builder(
             R.drawable.ic_notification, label,
-            replyIntent(context, address, notifId, requestCode = notifId)
+            replyIntent(context, address, notifId, requestCode = notifId, subscriptionId = subscriptionId)
         ).addRemoteInput(remoteInput)
             .setAllowGeneratedReplies(false)
             .build()
@@ -455,7 +574,7 @@ object Notifications {
     }
 
     private fun cannedAction(
-        context: Context, address: String, notifId: Int, text: String, index: Int
+        context: Context, address: String, notifId: Int, text: String, index: Int, subscriptionId: Int
     ): NotificationCompat.Action {
         val intent = Intent(context, NotificationReplyReceiver::class.java).apply {
             action = ACTION_REPLY
@@ -463,6 +582,7 @@ object Notifications {
             putExtra(EXTRA_ADDRESS, address)
             putExtra(EXTRA_NOTIFICATION_ID, notifId)
             putExtra(EXTRA_CANNED_TEXT, text)
+            putExtra(EXTRA_SUBSCRIPTION_ID, subscriptionId)
         }
         val pending = PendingIntent.getBroadcast(
             context, notifId + index + 2, intent,

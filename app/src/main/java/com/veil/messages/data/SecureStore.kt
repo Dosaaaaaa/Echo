@@ -5,48 +5,54 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import java.io.File
-import java.util.Base64
 
 /**
- * AES-256 encrypted-at-rest storage, in two shapes.
+ * AES-256 encrypted-at-rest storage, in three shapes.
  *
- * [getString] and friends are a key/value store for the small things — the passcode hash,
- * pins, drafts, quick replies, the one-time setup flags — where rewriting the whole value on
- * every change costs nothing. The master key lives in the Android Keystore (hardware-backed
- * where available) and never leaves the device.
+ * [getString] and friends are a key/value store for the small things — pins, drafts, quick
+ * replies, contacts, the one-time setup flags — where rewriting the whole value on every
+ * change costs nothing. The master key lives in the Android Keystore (hardware-backed where
+ * available) and never leaves the device.
  *
  * [records] is the archive: a directory of independently encrypted files, one per
  * conversation, because the messages are the one thing here big enough that rewriting all of
  * them to record one arriving text is a real cost. See [RecordStore].
  *
- * ## Where the archive's key lives, and why that is the next session's problem
+ * [spool] is where an arriving text goes while the archive is locked. See [Spool].
  *
- * The record key is 32 random bytes generated on first run and kept under [ARCHIVE_KEY] in
- * the preferences above — so it is encrypted by the Keystore master key, exactly as the
- * messages themselves were before they moved out into files. Nothing about the *strength* of
- * the archive changed here: the Keystore hands that master key to anything running as Echo's
- * uid, which is precisely the hole S07 exists to close.
+ * ## What the passcode covers, and what it does not
  *
- * What did change is that closing it is now a re-wrap instead of a rewrite. When the key
- * becomes one derived from the passcode, S07 unwraps these 32 bytes and wraps them again
- * under the new key: the records themselves are never touched, so a re-key cannot half-finish
- * across an archive of thousands of messages. That was the largest risk in the plan and this
- * layout is what removes it.
+ * Since S07 the archive's key is wrapped by the passcode ([ArchiveKey]) and exists in memory
+ * only while Echo is unlocked. The messages are therefore behind the PIN in the way people
+ * assume a PIN works — a rooted device can read the wrapped key and must then guess six digits
+ * against PBKDF2, where before the Keystore simply handed the archive over.
+ *
+ * **The preferences above are still Keystore-only.** Contacts, pins, drafts and quick replies
+ * are not covered by the passcode; they cannot be read off a copied data directory, because the
+ * Keystore master key is not in it, but root on the running phone can still open them. That is
+ * a smaller store and a smaller loss than the archive, and moving it behind the passcode means
+ * deciding what a locked Echo does when a receiver needs a contact name — which is a session of
+ * its own. It is written down in `PLAN.md` rather than left to be discovered.
  */
 object SecureStore {
 
     private const val FILE = "veil_secure_store"
     private const val ARCHIVE_DIR = "archive"
-    private const val ARCHIVE_KEY = "archive_key_v1"
-    private const val ARCHIVE_NAME_SALT = "archive_name_salt_v1"
+    private const val SPOOL_DIR = "spool"
 
     private lateinit var prefs: SharedPreferences
 
     /**
      * The conversation archive. Available after [init], which every entry point into the app
-     * calls — including each broadcast receiver, since those can run in a cold process.
+     * calls — including each broadcast receiver, since those can run in a cold process. It
+     * reads as empty and refuses writes while the app is locked; [spool] is where a write
+     * goes then.
      */
     lateinit var records: RecordStore
+        private set
+
+    /** Arrivals and shade actions from while the archive was locked, waiting for an unlock. */
+    lateinit var spool: Spool
         private set
 
     fun init(context: Context) {
@@ -62,31 +68,43 @@ object SecureStore {
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
-        // Under no_backup rather than files: cloud backup and device transfer are already
+        // Both under no_backup rather than files: cloud backup and device transfer are already
         // switched off in the manifest and in data_extraction_rules.xml, and this is a third
-        // place saying the same thing about the one directory it matters most for.
-        records = RecordStore(
-            dir = File(app.noBackupFilesDir, ARCHIVE_DIR),
-            key = RecordStore.keyOf(secret(ARCHIVE_KEY) { RecordStore.newKey().encoded }),
-            nameSalt = secret(ARCHIVE_NAME_SALT) { RecordStore.newNameSalt() }
-        )
-    }
-
-    /** The bytes stored under [key], generating and saving them with [create] on first run. */
-    private fun secret(key: String, create: () -> ByteArray): ByteArray {
-        prefs.getString(key, null)
-            ?.let { stored -> runCatching { Base64.getDecoder().decode(stored) }.getOrNull() }
-            ?.let { return it }
-        val fresh = create()
-        // commit(), not apply(): the first record is encrypted with this the moment init()
-        // returns, and a key that was still queued for writing when the process died would
-        // leave a directory full of files nothing can open.
-        prefs.edit().putString(key, Base64.getEncoder().encodeToString(fresh)).commit()
-        return fresh
+        // place saying the same thing about the two directories it matters most for.
+        records = RecordStore(File(app.noBackupFilesDir, ARCHIVE_DIR), ArchiveKey::keys)
+        spool = Spool(File(app.noBackupFilesDir, SPOOL_DIR))
+        // An install with no passcode in front of the archive is one that has none yet, or one
+        // from before S07: it opens here exactly as it always did. Setting a passcode is what
+        // closes it — see ArchiveKey.protect.
+        ArchiveKey.openIfUnprotected()
+        // The spool's keypair has to exist before the first text arrives with the phone
+        // locked, and its private half can only be written while the archive is open — which,
+        // on an install upgrading into S07, is right now and not again until a passcode is
+        // entered. Cheap and idempotent once it is there.
+        SpoolKeys.ensure()
     }
 
     fun getString(key: String, default: String? = null): String? = prefs.getString(key, default)
     fun putString(key: String, value: String) = prefs.edit().putString(key, value).apply()
     fun contains(key: String): Boolean = prefs.contains(key)
     fun remove(key: String) = prefs.edit().remove(key).apply()
+
+    /**
+     * A write that has reached the file before it returns, and says whether it did.
+     *
+     * For the handful of values where the next thing to happen deletes the only other copy —
+     * the wrapped archive key, the spool's keypair. A write still queued in [putString]'s
+     * background flush when the process died would leave a phone whose messages nothing opens.
+     */
+    fun putStringNow(key: String, value: String): Boolean = prefs.edit().putString(key, value).commit()
+
+    /**
+     * A removal that has reached the file before it returns.
+     *
+     * For the entries whose whole point is to stop existing — the Keystore-held archive key
+     * once the passcode holds it, and the passcode hash once the wrapped key is the verifier.
+     * A queued [remove] that never flushed would leave exactly the thing that was meant to be
+     * deleted, silently, and nothing later would notice.
+     */
+    fun removeNow(key: String): Boolean = prefs.edit().remove(key).commit()
 }

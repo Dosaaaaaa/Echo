@@ -827,42 +827,178 @@ phone — the 5 000-message case is JVM-only, and the real install's 8 375 have 
 it. **That is the next thing to do before this goes near the real install**, and it wants a
 verified export in hand first.
 
-## S07 · The passcode protects the data · `L`
+## S07 · The passcode protects the data · `L` — **code complete, on-device verification outstanding**
 
 Ledger §II. `MasterKey` is built without `setUserAuthenticationRequired`, so the
 Keystore hands the key to anything running as Echo's UID — the PIN never enters the
 derivation, and its hash lives inside the store the key already opened.
 
-- [ ] PBKDF2 the passcode into a key-encryption key (the 210 000-round helper already
+- [x] PBKDF2 the passcode into a key-encryption key (the 210 000-round helper already
       exists in `LockState`), use it to unwrap a random data key, hold the data key in
       memory only while unlocked.
-- [ ] One-shot migration at the next successful PIN entry. **S06 turned this from a re-key
+- [x] One-shot migration at the next successful PIN entry. **S06 turned this from a re-key
       into a re-wrap:** the records are already encrypted under a random data key that lives
       wrapped under `archive_key_v1`, so this unwraps those 32 bytes and wraps them again
       under the passcode-derived key. No message is re-encrypted, so the migration cannot
       half-finish across an archive of thousands. Follow the pattern already used to upgrade
       legacy single-round SHA-256 PIN hashes.
-- [ ] **Delete the Keystore-wrapped copy of the data key** once the passcode-wrapped one is
+- [x] **Delete the Keystore-wrapped copy of the data key** once the passcode-wrapped one is
       written and read back. Leaving it is leaving the front door open behind the new lock.
-- [ ] Handle the change-passcode path — re-wrap the data key, never re-encrypt the data.
-- [ ] Decide what `SmsReceiver` does when a text arrives while locked. This is the
+- [x] Handle the change-passcode path — re-wrap the data key, never re-encrypt the data.
+- [x] Decide what `SmsReceiver` does when a text arrives while locked. This is the
       real design question of the session: the data key is unavailable, so either
       queue the ciphertext under a separate write-only key, or accept that arrival
       requires an unlock. Write the choice into `CLAUDE.md`.
-- [ ] Optionally wrap the whole thing in a Keystore key with
+      → **Queued, under a write-only key.** `data/Spool.kt`; reasoning below and in `CLAUDE.md`.
+- [x] Optionally wrap the whole thing in a Keystore key with
       `setUserAuthenticationRequired(true)` for hardware attestation on top.
-- [ ] **Give a corrupt stored hash one answer.** `LockState.fromHex` fails two ways and
+      → Done, and it stopped being optional: biometric unlock would otherwise have opened an
+      Echo with no messages in it.
+- [x] **Give a corrupt stored hash one answer.** `LockState.fromHex` fails two ways and
       `verifyPin` guards against neither: invalid characters throw `NumberFormatException`
       straight out onto the passcode screen — a damaged store becomes a crash loop with no
       way back in — while an odd number of characters throws nothing and decodes the
       trailing nibble as a whole byte, so the user is simply told their passcode is wrong
       forever. Both are pinned in `LockStateTest`. _(found while writing those tests)_
+      → `fromHex` returns null for both, and the failure was designed out of the protected
+      path entirely: there is no stored hash left to corrupt.
+- [ ] **On-device:** not done. The phone was unreachable over adb for the whole of this
+      session — see § *Still to verify on the phone* below, which is the list to work through
+      before any of this goes near `com.veil.messages`.
 
 **Done when:** pulling the app's data directory off a rooted debug device yields
 nothing readable without the PIN.
 
 **Risk:** highest in the plan. A failed re-key is an unrecoverable archive. Debug
 install only, with a verified export in hand.
+
+**Touches:** new `data/ArchiveKey.kt`, `data/Spool.kt`, `data/Hkdf.kt`, `lock/BiometricKey.kt`;
+`lock/LockState.kt`, `data/SecureStore.kt`, `data/RecordStore.kt`, `data/MessageStore.kt`,
+`util/Notifications.kt`, `sms/SmsReceiver.kt`, `sms/NotificationReplyReceiver.kt`,
+`MainActivity.kt`, `ui/LockScreen.kt`, the debug rig, and four new test classes.
+
+### What shipped
+
+- `data/ArchiveKey.kt` — the data key and the record-name salt, wrapped under a
+  PBKDF2-derived key-encryption key. Version, KDF salt, GCM nonce, ciphertext; the salt is in
+  the AAD. `protect()` writes, reads back, proves it opens, and only then deletes the
+  Keystore-held copy.
+- `data/Spool.kt` — the write-only mailbox, plus `PendingOp`, the four things that can happen
+  to the store with the app closed.
+- `data/Hkdf.kt` — HKDF-SHA256, so one PBKDF2 derivation yields independent secrets.
+- `lock/BiometricKey.kt` — the same key bytes wrapped again under a Keystore RSA key with
+  `setUserAuthenticationRequired(true)`, unwrapped through `BiometricPrompt.CryptoObject`.
+- `lock/LockState.kt` — the passcode is now the key. `lock()` closes the archive and empties
+  the store; `unlock()` opens it and drains the spool.
+- `util/Notifications.kt` — reads the shade back through `getActiveNotifications()` while the
+  archive is locked, so a burst of texts is still one notification.
+- Settings ▸ Developer ▸ **Fake texts arriving while locked**, **What's waiting to be filed**,
+  and **Take the passcode off the archive**.
+
+### Decisions taken
+
+- **The wrapped key is the passcode verifier; the stored hash is deleted.** GCM authenticates,
+  so a passcode either unwraps the archive or does not. Keeping a hash would be keeping a
+  second offline target for the same six digits — the argument `Backup` already makes for
+  never exporting the PIN hash — and would allow the one state this design must not have: the
+  passcode that opens the screen disagreeing with the one that opens the messages. It also
+  designs out the corrupt-hash failure above rather than handling it.
+- **The blob carries its own KDF salt, inside the AAD.** Self-contained, so opening the archive
+  depends on the passcode and on nothing else in the store; authenticated, because otherwise
+  the salt is the one part of the blob editable without the tag noticing, and an edited salt
+  derives a different key in silence. `ArchiveKeyTest` flips every byte in turn — that test is
+  what found the salt sitting outside the AAD in the first draft.
+- **One PBKDF2 derivation, split by HKDF.** Two derivations would have doubled an unlock that
+  already blocks on 210 000 rounds. Deriving the KEK straight from the master was rejected: on
+  a pre-S07 install the master *is* the stored hash, so that would have put the archive key in
+  the preferences in plain sight.
+- **A text arriving while locked is queued, not dropped.** Echo writes nothing to the system
+  SMS provider, so its copy is the only copy — "arrival requires an unlock" would mean a
+  dismissed notification destroys a message. The queue is sealed to a public key whose private
+  half is under the data key, so the locked process can append and cannot read back.
+- **Per-entry ephemeral ECDH, not a shared symmetric key.** A symmetric spool key would have to
+  sit in the clear to be usable while locked, which is the hole being closed, one directory
+  along.
+- **Entries are named by the clock at write time plus a sequence, not by the message's
+  timestamp.** A message sent from the shade and its delivery report are written inside the
+  same millisecond, and applying the report first drops it. A carrier's timestamp is also
+  routinely minutes out and sometimes in the past — that is a fact about the text, not about
+  when Echo heard of it.
+- **`MessageStore` decides whether to write or queue, not its callers.** `SmsReceiver` and the
+  notification receivers are unchanged; the four mutations that can run with the app closed
+  each check whether the archive is open. An outgoing message's id is minted before storage,
+  because its delivery reports are addressed to it while the phone is still locked.
+- **Locking empties the in-memory store as well as dropping the key.** A phone showing the
+  passcode screen with eight thousand readable messages in its heap would be doing the older,
+  weaker thing under a new name.
+- **The shade is the store while the archive is locked.** Rebuilding a thread's notification
+  from `MessageStore` gives an empty answer when locked, and a burst would again show only the
+  last text — the S04 bug, one lock later. `getActiveNotifications()` hands an app back its own
+  notifications with no permission, which is the same "which system component already holds
+  it?" move the rest of the plan turns on.
+- **Biometrics stopped being optional.** With the passcode as the key, a fingerprint has
+  nothing to offer, and unlocking with one would have opened an empty Echo. The second wrapping
+  is asymmetric so the public half can re-arm silently at the end of an ordinary passcode
+  unlock; `setInvalidatedByBiometricEnrollment(true)` means a fingerprint added to a phone
+  someone has taken destroys the key rather than opening it. Every failure path there ends with
+  the button not being offered and the passcode still working.
+- **The preferences stay Keystore-only.** Contacts, pins, drafts and quick replies are not
+  behind the passcode. Moving them means deciding what a locked Echo does when a receiver needs
+  a contact name for a notification, which is a session of its own — parked below rather than
+  half-done.
+
+### Verified
+
+227 unit tests pass (45 new: 12 in `ArchiveKeyTest`, 13 in `SpoolTest`, 10 in
+`SpoolReplayTest`, 4 in `HkdfTest`, 3 more in `RecordStoreTest`, 2 more in `LockStateTest`,
+1 rewritten), 0 failures, 0 skipped, no compiler warnings. Debug and release both build.
+`AndroidManifest.xml` is byte-identical to the previous commit and both merged manifests hold
+the same eight entries — **the passcode rewrite added no permission.**
+
+Two bugs were found by the tests rather than by a phone: the KDF salt sitting outside the GCM
+AAD, and a spooled delivery report able to sort ahead of the message it names. Two more were
+found reading the diff back: a drain that deleted a queued entry after a *swallowed* write
+failure — losing the only durable copy of a message on a full disk — and the deletions after a
+successful re-wrap being queued rather than committed, so an interrupted migration could leave
+the Keystore-held key and the passcode hash sitting beside the new arrangement with nothing
+that would ever notice. Both are now checked at the next launch as well as at the time.
+
+HKDF is checked against the RFC 5869 vector rather than against itself — thirty lines of HMAC
+chaining is exactly the amount of code that looks obviously right and silently is not, and a
+wrong key-encryption key on a live install is an archive nothing opens.
+
+### Still to verify on the phone
+
+**None of the below has been done.** The device dropped off the network at the start of the
+session and never came back (`adb connect` timed out; the host could not ping it). Everything
+here is what a unit test cannot answer, and it wants a verified export in hand first:
+
+- Install over the S06 debug build, so the store being migrated is one the *old* code wrote.
+  `md5sum` every `no_backup/archive/*.rec` before and after the first passcode entry: **they
+  must be byte-identical.** That is the whole claim of the session — the key was re-wrapped
+  and no message was touched — and it is a stronger check than comparing exports.
+- Confirm `archive_key_v1`, `archive_name_salt_v1`, `lock_pin_hash`, `lock_pin_salt` and
+  `lock_pin_kdf` are gone from `shared_prefs/veil_secure_store.xml` afterwards, and
+  `archive_key_wrapped_v1` is there.
+- Lock, and confirm `no_backup/archive` is unreadable: force-stop, relaunch, and check the
+  inbox is empty until the passcode is entered.
+- Developer ▸ *Fake texts arriving while locked*: four `.spl` files appear, the shade holds all
+  four as one notification per sender, and unlocking files them unread and in order with their
+  own timestamps. Then check the spool directory is empty.
+- **Specifically that the shade fallback works at all.** `Notifications.standingLines` filters
+  the messages it reads back to the ones whose `Person` key matches the sender, so that a "you
+  replied" confirmation posted under the same id is not echoed back as an unread text. That
+  depends on the key surviving `extractMessagingStyleFromNotification`, which is untested. If
+  it does not, a burst while locked degrades to showing the newest text only — no crash, but
+  the S04 bug back for the locked case.
+- A wrong passcode five times still throttles, and the cooldown still survives a force-stop.
+- Change the passcode from Settings; the records' md5s must again be unchanged.
+- Developer ▸ *Take the passcode off the archive*, set a passcode again, and confirm every
+  message is still there — the migration is repeatable, as S06's is.
+- Biometric unlock: the fingerprint button appears only after one passcode unlock has armed it,
+  opens the archive, and stops being offered after a new fingerprint is enrolled.
+- Time one passcode entry. It is one PBKDF2 derivation plus a directory walk, on the main
+  thread, and it is now the slowest thing in the app.
 
 ## S08 · Crypto library and build hardening · `M`
 
@@ -1053,7 +1189,7 @@ Check this before adding any permission.
 | `READ_SMS` | Held | Needed once, for the import. Handed back in S18. |
 | `READ_CONTACTS` | Held, optional | Convenience only now `ContactStore` exists. Dropping it entirely is a live option. |
 | `POST_NOTIFICATIONS` | Held | Justified. Keep. |
-| `USE_BIOMETRIC` | Held | Justified. Keep. |
+| `USE_BIOMETRIC` | Held | Justified, and load-bearing since S07 — it now unwraps the archive key, not just the screen. Keep. |
 | `RECEIVE_BOOT_COMPLETED` | **S18 adds** | The only addition in this plan. Install-time, no prompt. |
 | `INTERNET` | Never | The whole product. MMS does not need it — the platform's MmsService does the network. |
 | `READ_PHONE_STATE` | Refuse | Only buys a SIM picker. The receive-side subscription id is free (S03). |
@@ -1123,6 +1259,29 @@ session above, or delete it.
   hundred records with an `fsync` each, which is the one operation in the app whose cost grows
   with the whole history. _(found in S06)_
 
+- **The preferences are still Keystore-only.** S07 put the archive behind the passcode and
+  deliberately stopped there: contacts, pins, drafts and quick replies are still protected by
+  the Keystore master key alone, so root on the running phone reads them without a PIN. The
+  archive is the larger loss and it is closed. Finishing the job means answering what a locked
+  Echo does when `SmsReceiver` needs a contact name for a notification — the name is the one
+  piece of the store a locked app genuinely has to read. Either the notification says a number
+  until unlock, or a small name cache lives outside the passcode, which is most of what was
+  just protected. **Worth a session; do not bolt it onto one.** _(found in S07)_
+
+- **A six-digit passcode against PBKDF2 is not much against a GPU.** 210 000 rounds × 10⁶
+  candidates is real work, but it is parallel work on hardware an attacker brings, and the
+  wrapped key is readable by root on a running phone. Two answers, both out of S07's scope: a
+  memory-hard KDF, which is a dependency and therefore **S08**; or letting the passcode be
+  longer than six digits, which is a locker-UI change nobody has asked for yet. Say the limit
+  out loud rather than implying the PIN is stronger than it is — `RELEASE_NOTES.md` does.
+  _(found in S07)_
+
+- **`verifyPin` still blocks the main thread, and now does more.** It was 210 000 PBKDF2 rounds
+  called straight from a Compose callback; it is now that plus unwrapping the key, a directory
+  walk over every conversation record, and a spool drain. All of it correct, none of it on a
+  background thread, and it is the slowest interaction in the app. Wants a busy state on the
+  passcode screen rather than a faster derivation. _(found in S07)_
+
 - **Lint has never been run here.** `abortOnError = false` and `checkReleaseBuilds =
   false`, and `:app:lintDebug` cannot resolve its androidTest classpath offline. Run it
   once from a networked machine — it is the cheapest source of findings left.
@@ -1130,5 +1289,15 @@ session above, or delete it.
 - **Untested pure logic**: `Format` still has no direct tests. `PhoneNumbers` and
   `LockState` now do — 26 cases pinning who counts as the same person, and the KDF,
   legacy hash, hex encoding, cooldown schedule and clock-tamper clamp, written
-  **before S07 rewrites the locker** rather than after.
+  **before S07 rewrote the locker** rather than after.
   _(closed for those two in `chore/pin-lock-behaviour`)_
+  → **That order paid for itself.** The rewrite kept every one of those tests, and the single
+  test that pinned a *bug* rather than a behaviour is now the test that pins its answer.
+  _(confirmed in S07)_
+
+- **`lock/BiometricKey.kt` has no automated coverage at all.** It is Android Keystore code —
+  RSA-OAEP with the MGF1-SHA1 quirk, `setUserAuthenticationRequired`, `CryptoObject` — and none
+  of it runs in a JVM test or on an emulator without enrolled biometrics. It is written so that
+  every failure ends in the same place (the button is not offered, the passcode still works)
+  and it never touches the passcode blob, so the blast radius is one convenience. But it is the
+  one file in this session whose first real exercise is a phone. _(found in S07)_

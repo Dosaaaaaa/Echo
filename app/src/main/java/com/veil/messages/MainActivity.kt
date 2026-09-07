@@ -37,6 +37,7 @@ import com.veil.messages.data.MessageStore
 import com.veil.messages.data.Pins
 import com.veil.messages.data.SecureStore
 import com.veil.messages.debug.DebugTools
+import com.veil.messages.lock.BiometricKey
 import com.veil.messages.lock.LockState
 import com.veil.messages.sms.SmsImporter
 import com.veil.messages.sms.SmsSender
@@ -283,22 +284,40 @@ private fun AppRoot(
 
     val hasPin = LockState.hasPin()
 
+    // Arming the biometric copy of the archive key needs the archive open, so it happens
+    // here rather than inside the locker — and only where the phone can actually offer
+    // biometrics, since asking the Keystore for a key nobody can authenticate against just
+    // throws. Re-armed on every unlock, which is also how a key destroyed by a new
+    // fingerprint enrollment quietly repairs itself.
+    LaunchedEffect(locked) {
+        if (!locked && hasPin && biometricAvailable(activity)) {
+            withContext(Dispatchers.IO) { BiometricKey.arm() }
+        }
+    }
+
+    // Texts that arrived while the phone was locked are filed on the way in, so the shade's
+    // summary is counting a store that only just gained them.
+    LaunchedEffect(locked) { if (!locked) Notifications.refreshSummary(activity) }
+
     // --- The locker gates everything ---
     if (locked || rekeying) {
-        val biometricEnabled = !rekeying && hasPin && biometricAvailable(activity)
+        val biometricEnabled = !rekeying && hasPin && biometricAvailable(activity) && BiometricKey.isArmed()
         LockScreen(
             hasPin = hasPin && !rekeying,
             onPinEntered = { pin ->
                 if (rekeying) {
-                    LockState.setPin(pin); rekeying = false; true
+                    // A refused change means the archive key would not re-wrap under the new
+                    // passcode, so the old one is still the passcode. Staying in the flow is
+                    // the only safe answer — see LockState.setPin.
+                    if (LockState.setPin(pin)) { rekeying = false; true } else false
                 } else if (hasPin) {
                     LockState.verifyPin(pin)
                 } else {
-                    LockState.setPin(pin); true
+                    LockState.setPin(pin)
                 }
             },
             onBiometric = if (biometricEnabled) {
-                { showBiometricPrompt(activity) { LockState.unlock() } }
+                { showBiometricPrompt(activity) }
             } else null
         )
         return
@@ -549,16 +568,30 @@ private fun biometricAvailable(activity: FragmentActivity): Boolean =
     BiometricManager.from(activity)
         .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
 
-private fun showBiometricPrompt(activity: FragmentActivity, onSuccess: () -> Unit) {
+/**
+ * Unlocks with a fingerprint — which since S07 means *decrypting with one*, not merely being
+ * approved by one.
+ *
+ * The prompt is handed a `Cipher` initialised against a Keystore key that will not perform an
+ * operation until the platform says who is holding the phone, and the archive is opened with
+ * the cipher that comes back authorised. A successful prompt with nothing to decrypt therefore
+ * cannot open an empty Echo: if [BiometricKey] has no usable key — a new fingerprint was
+ * enrolled, most likely — there is no prompt at all and the passcode is the way in.
+ */
+private fun showBiometricPrompt(activity: FragmentActivity) {
+    val cipher = BiometricKey.unwrapCipher() ?: return
     val executor = ContextCompat.getMainExecutor(activity)
     val prompt = BiometricPrompt(activity, executor, object : BiometricPrompt.AuthenticationCallback() {
-        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onSuccess()
+        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+            val authorised = result.cryptoObject?.cipher ?: return
+            if (BiometricKey.open(authorised)) LockState.unlock()
+        }
     })
     val info = BiometricPrompt.PromptInfo.Builder()
-        .setTitle("Unlock Echo")
-        .setSubtitle("Use biometrics to open your messages")
-        .setNegativeButtonText("Use Passcode")
+        .setTitle(activity.getString(R.string.lock_biometric_title))
+        .setSubtitle(activity.getString(R.string.lock_biometric_subtitle))
+        .setNegativeButtonText(activity.getString(R.string.lock_biometric_fallback))
         .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
         .build()
-    prompt.authenticate(info)
+    prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
 }

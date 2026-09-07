@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.core.app.RemoteInput
 import com.veil.messages.data.Channel
 import com.veil.messages.data.MessageStore
+import com.veil.messages.data.NO_SUBSCRIPTION
 import com.veil.messages.data.QuickReplies
 import com.veil.messages.data.SecureStore
 import com.veil.messages.util.Contacts
@@ -37,10 +38,14 @@ class NotificationReplyReceiver : BroadcastReceiver() {
 
         // Answer on the line it arrived on — on a dual-SIM phone the other one reaches the
         // recipient from a number they don't recognise, and bills the wrong plan.
-        SmsSender.send(
-            context, address, text,
-            MessageStore.replySubscriptionIdFor(Channel.SMS, address)
-        )
+        //
+        // The notification carries the line the text came in on, because this button is
+        // normally pressed with Echo locked and a locked archive holds no threads to ask. The
+        // store is still the fallback, for a notification posted by a build before S07.
+        val carried = intent.getIntExtra(Notifications.EXTRA_SUBSCRIPTION_ID, NO_SUBSCRIPTION)
+        val subscriptionId = if (carried != NO_SUBSCRIPTION) carried
+        else MessageStore.replySubscriptionIdFor(Channel.SMS, address)
+        SmsSender.send(context, address, text, subscriptionId)
 
         // Answering a text means you've seen it — don't leave the thread badged as unread.
         MessageStore.markReadForAddress(Channel.SMS, address)

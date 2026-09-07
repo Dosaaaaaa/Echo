@@ -26,6 +26,12 @@ object DebugTools {
 
     fun fakeIncoming(context: Context): String = ""
 
+    fun fakeIncomingLocked(context: Context): String = ""
+
+    fun spoolStatus(): String = ""
+
+    fun demoteArchiveKey(): String = ""
+
     fun fakeMms(context: Context): String = ""
 
     fun demoteToOldStore(): String = ""

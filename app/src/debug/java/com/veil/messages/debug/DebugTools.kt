@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import com.veil.messages.data.ArchiveKey
 import com.veil.messages.data.Channel
 import com.veil.messages.data.ContactStore
 import com.veil.messages.data.Conversation
@@ -12,6 +13,7 @@ import com.veil.messages.data.ImportItem
 import com.veil.messages.data.MessageStore
 import com.veil.messages.data.MsgStatus
 import com.veil.messages.data.SecureStore
+import com.veil.messages.lock.LockState
 import com.veil.messages.sms.MmsPdu
 import com.veil.messages.sms.SmsStatusReceiver
 import com.veil.messages.util.Contacts
@@ -64,6 +66,8 @@ object DebugTools {
      * which case texts have nowhere else to go and dropping them would lose them for real.
      */
     const val RECEIVES_LIVE_SMS = false
+
+    private val json = Json { encodeDefaults = true }
 
     private const val MINUTE = 60_000L
     private const val HOUR = 60 * MINUTE
@@ -236,6 +240,78 @@ object DebugTools {
     private var fakeIndex = 0
 
     /**
+     * Locks Echo and then lets four texts arrive into a locked archive, a second and a half
+     * apart.
+     *
+     * The half of S07 a unit test cannot answer. With the archive closed there is no key to
+     * write a message with, so each of these is sealed into the spool instead and filed at the
+     * next unlock — and what is worth *watching* is that the shade keeps up anyway: a burst
+     * from one person has to stay one notification holding all of them, built from what is
+     * already on screen rather than from a store that cannot be read. Unlock afterwards and
+     * every one of them should be in the inbox, unread, in order, with the right timestamps.
+     *
+     * Delayed rather than immediate because locking swaps the screen out from under the tap,
+     * and because a burst is the case that matters.
+     */
+    fun fakeIncomingLocked(context: Context): String {
+        val script = listOf(
+            "+919900012345" to "locked: are you free later?",
+            "+919900012345" to "locked: or tomorrow morning works too",
+            "+919900012345" to "locked: 483920 is your one-time code. It expires in 10 minutes.",
+            "VM-ALERTS" to "locked: Your OTP is 771204. Do not share it with anyone."
+        )
+        LockState.lock()
+        val handler = Handler(Looper.getMainLooper())
+        script.forEachIndexed { i, (address, body) ->
+            handler.postDelayed({
+                MessageStore.addIncoming(Channel.SMS, address, body, System.currentTimeMillis())
+                Notifications.notifyMessage(context, address, Contacts.nameFor(context, address), body)
+            }, (i + 1) * 1_500L)
+        }
+        return "Locked. Four texts arriving over the next six seconds"
+    }
+
+    /** How much is waiting in the spool to be filed at the next unlock. */
+    fun spoolStatus(): String {
+        val waiting = SecureStore.spool.size()
+        val state = if (ArchiveKey.isOpen) "open" else "locked"
+        return if (waiting == 0) "Nothing waiting. The archive is $state."
+        else "$waiting entr(y/ies) waiting to be filed. The archive is $state."
+    }
+
+    /**
+     * Puts the archive key back where S07 found it — 32 bytes in the encrypted preferences,
+     * held by nothing but the Keystore — and removes the passcode-wrapped copy.
+     *
+     * The counterpart of [demoteToOldStore], for the same reason: the re-wrap is the risky
+     * half of this session and a unit test can only half-answer it, because what it cannot do
+     * is run against a real store on a phone. Afterwards Echo has no passcode; setting one
+     * again performs the migration for real, and every record has to still open — they are
+     * encrypted under the same data key throughout, which is the entire point of re-wrapping
+     * rather than re-keying.
+     *
+     * Refuses to do anything with the archive locked: there would be no keys to write back.
+     */
+    fun demoteArchiveKey(): String {
+        val keys = ArchiveKey.keys() ?: return "The archive is locked — unlock first"
+        val encoder = java.util.Base64.getEncoder()
+        val wroteKey = SecureStore.putStringNow(
+            ArchiveKey.LEGACY_KEY, encoder.encodeToString(keys.data.encoded)
+        )
+        val wroteSalt = SecureStore.putStringNow(
+            ArchiveKey.LEGACY_NAME_SALT, encoder.encodeToString(keys.nameSalt)
+        )
+        if (!wroteKey || !wroteSalt) return "Could not write the old key back — nothing changed"
+
+        // Only once both are in place: from here until a passcode is set again, that pair is
+        // the only copy of the key. Removing the wrapped blob is also what removes the
+        // passcode, since on a protected install the blob is the only record that there is one.
+        SecureStore.remove(ArchiveKey.WRAPPED_KEY)
+        return "Archive key put back in the preferences, so Echo has no passcode again. " +
+            "Lock and set one — the migration runs, and every message must still be there."
+    }
+
+    /**
      * Fabricates the WAP push a picture message actually arrives as, and runs it through the
      * same parser [com.veil.messages.sms.MmsReceiver] uses.
      *
@@ -284,8 +360,7 @@ object DebugTools {
      */
     fun demoteToOldStore(): String {
         val conversations = MessageStore.conversations.value
-        val blob = Json { encodeDefaults = true }
-            .encodeToString(ListSerializer(Conversation.serializer()), conversations)
+        val blob = json.encodeToString(ListSerializer(Conversation.serializer()), conversations)
         SecureStore.putString(MessageStore.LEGACY_KEY, blob)
         if (SecureStore.getString(MessageStore.LEGACY_KEY) != blob) {
             return "Could not write the old store — nothing changed"

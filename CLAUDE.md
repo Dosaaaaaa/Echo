@@ -110,7 +110,10 @@ Two shapes of storage, and it matters which one a new store uses:
 | Backed by | `EncryptedSharedPreferences` | a directory of AES-256-GCM files, one per record |
 | Value type | `String` | `ByteArray` |
 | A write costs | the whole value, re-encrypted | that one record |
-| Use for | the passcode hash, pins, drafts, quick replies, contacts, setup flags | conversations, and MMS parts in S14 |
+| Use for | the wrapped archive key, pins, drafts, quick replies, contacts, setup flags | conversations, and MMS parts in S14 |
+
+A third shape arrived with S07: `SecureStore.spool`, a directory of entries sealed to a public
+key, holding what happened while the archive was locked. See below.
 
 Everything used to be the left-hand column, the conversations included: one JSON string under
 `conversations_v1`. That meant every arriving text, every delivery report and every read-flag
@@ -140,12 +143,78 @@ Three things about `RecordStore` are worth knowing before using it:
 - **A record that will not decrypt is skipped and left on disk**, never deleted. It stays out
   of the app's way without destroying bytes that might still be someone's messages.
 
-The archive key is 32 random bytes under `archive_key_v1` in the encrypted preferences — so
-today it is protected by the Keystore master key, exactly as the messages were before they
-moved. **That is the hole S07 closes**, and the reason for the indirection: when the key
-becomes one derived from the passcode, S07 unwraps those 32 bytes and wraps them again. The
-records themselves are never touched, so a re-key cannot half-finish across an archive of
-thousands of messages.
+The archive key is 32 random bytes that are themselves wrapped. Until S07 they were wrapped by
+nothing but the Keystore master key, which the platform hands to anything running as Echo's
+uid — so the passcode gated the *screen* and never the data. **S07 closed that**, and the
+indirection is why it cost one write: the key is unwrapped and wrapped again, and no message
+is re-encrypted, so a re-key cannot half-finish across an archive of thousands. See below.
+
+### The passcode holds the archive key
+
+`ArchiveKey` owns it. The shape, and the parts that are load-bearing:
+
+- The passcode goes through one PBKDF2 derivation (210 000 rounds) into a master, and `Hkdf`
+  expands that into the key-encryption key. The master is never stored.
+- The KEK unwraps a blob holding **the data key and the record-name salt**. Both exist in
+  memory only between an unlock and the next lock; `LockState.lock()` drops them and empties
+  `MessageStore` in the same call.
+- **The blob is the passcode verifier — there is no stored hash any more.** GCM authenticates,
+  so a passcode either unwraps the archive or does not. A second hash beside it would be a
+  second offline target for the same six digits (the argument `Backup` makes for never
+  exporting the PIN hash) and would allow the one state this must not have: the passcode that
+  opens the screen disagreeing with the passcode that opens the messages.
+- The blob **carries its own KDF salt**, so opening the archive depends on the passcode and on
+  nothing else in the store. The salt is in the GCM AAD; without that it would be the one part
+  editable without the tag noticing, and an edited salt derives a different key in silence.
+- Changing the passcode re-wraps 32 bytes. It never re-encrypts a message. `protect()` writes
+  the new blob, reads it back, proves it opens, and only then deletes the old key — the same
+  rule as the S06 migration.
+- Biometrics wrap the *same* bytes a second time, under a Keystore RSA key with
+  `setUserAuthenticationRequired(true)` (`lock/BiometricKey.kt`). The public half encrypts with
+  no prompt, which is what lets an ordinary passcode unlock re-arm it silently. Every failure
+  there is the same failure: the button stops being offered and the passcode still works.
+
+What this buys: pulling the data directory off the phone yields nothing, since the blob is
+inside the Keystore-backed preferences and the records' key is not in the directory in any
+form. What it does not: root on the running phone can read the blob and then attack a six-digit
+passcode offline against PBKDF2. Closing that wants a memory-hard KDF — S08.
+
+**Not covered by the passcode:** the `SecureStore` preferences themselves — contacts, pins,
+drafts, quick replies. They are Keystore-only, as they always were. Say so rather than implying
+the whole app is behind the PIN.
+
+### A text that arrives while Echo is locked is spooled, not dropped
+
+This was S07's real design question and the answer is written into `data/Spool.kt`. With the
+archive locked there is no key to write a message with, and the two options were to queue the
+arrival somewhere a locked app can still write, or to accept that arriving requires an unlock.
+**The second is not available to this app**: Echo writes nothing to the system SMS provider, so
+its copy is the only copy, and a text that is merely announced is a text a dismissed
+notification destroys.
+
+So the spool is a *write-only mailbox*. It has an EC keypair; the public half sits in the clear
+and is all a locked Echo needs, and the private half is sealed under the archive data key.
+Each entry gets a fresh ephemeral keypair, ECDH, HKDF, AES-256-GCM — and the ephemeral private
+key is gone before the write returns. The process that wrote an entry cannot read it back, and
+neither can anyone who takes the phone in that state.
+
+Consequences to keep in mind when touching this area:
+
+- `MessageStore` decides, not the callers. `addIncoming`, `addOutgoing`, `advanceStatus` and
+  `markReadForAddress` each check whether the archive is open and queue a `PendingOp` if not.
+  `SmsReceiver` and the notification receivers are unchanged.
+- **An outgoing message's id is minted before it is stored**, because its delivery reports are
+  addressed to it while the phone is still locked.
+- The queue drains at the next unlock, in order, through the same duplicate check the importer
+  uses — so an interrupted drain costs a repeat and nothing else.
+- **The shade is the store while the archive is locked.** A thread's notification used to
+  replay the unread messages out of `MessageStore`; locked, that answer is empty and a burst of
+  texts would again show only the last — the S04 bug, one lock later. `Notifications` reads what
+  is already on screen back out of `getActiveNotifications()` instead, and the group summary
+  counts itself the same way. Never cancel the summary from a locked count of zero: cancelling
+  a summary takes its children with it.
+- **The SIM travels on the notification.** A shade reply cannot look up which line a thread
+  came in on, so `SmsReceiver` puts the subscription id in the notification's reply intent.
 
 ### Migrations rewrite a real archive — verify before you delete
 

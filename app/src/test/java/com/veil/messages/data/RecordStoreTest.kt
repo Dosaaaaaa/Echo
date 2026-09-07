@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -207,4 +208,60 @@ class RecordStoreTest {
         assertFalse(stale.exists())
     }
 
+    // --- With the archive locked ------------------------------------------------------
+
+    /**
+     * Since S07 the key is unwrapped from the passcode and is simply absent while Echo is
+     * locked. A locked store must not improvise: reading nothing is correct, and writing has
+     * to fail loudly enough that the caller queues the message somewhere else instead of
+     * believing it was stored.
+     */
+    @Test
+    fun `a locked store reads as empty and refuses to write`() {
+        val dir = temp.newFolder()
+        val open = store(dir)
+        open.write("SMS:1", bytes("a real message"))
+
+        val locked = RecordStore(dir) { null }
+        assertFalse(locked.isOpen)
+        assertNull("no key, no record", locked.read("SMS:1"))
+        assertEquals(emptyMap<String, ByteArray>(), locked.readAll().records)
+        assertEquals("and nothing is called damaged", 0, locked.readAll().damaged)
+
+        assertThrows(RecordStore.Locked::class.java) { locked.write("SMS:2", bytes("lost")) }
+        assertThrows(RecordStore.Locked::class.java) { locked.delete("SMS:1") }
+    }
+
+    @Test
+    fun `locking never touches what is on disk`() {
+        // The records are the archive. A locked store that swept, truncated or rewrote
+        // anything would be destroying messages every time the screen went off.
+        val dir = temp.newFolder()
+        val open = store(dir)
+        open.write("SMS:1", bytes("keep me"))
+        val before = dir.listFiles()!!.associate { it.name to it.readBytes().toList() }
+
+        val locked = RecordStore(dir) { null }
+        locked.readAll()
+        runCatching { locked.write("SMS:2", bytes("nope")) }
+        runCatching { locked.delete("SMS:1") }
+
+        assertEquals(before, dir.listFiles()!!.associate { it.name to it.readBytes().toList() })
+        assertEquals("and it all comes back on unlock", "keep me", open.read("SMS:1")!!.toString(Charsets.UTF_8))
+    }
+
+    @Test
+    fun `the same records open again once the keys come back`() {
+        // A store whose keys arrive late has to be the same store, not a new one — this is
+        // what an unlock actually is.
+        val dir = temp.newFolder()
+        store(dir).write("SMS:1", bytes("written before the lock"))
+
+        var keys: ArchiveKey.Keys? = null
+        val reopening = RecordStore(dir) { keys }
+        assertEquals(0, reopening.readAll().records.size)
+
+        keys = ArchiveKey.Keys(RecordStore.keyOf(ByteArray(32) { 7 }), salt)
+        assertEquals("written before the lock", reopening.read("SMS:1")!!.toString(Charsets.UTF_8))
+    }
 }

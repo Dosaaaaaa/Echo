@@ -41,7 +41,8 @@ class SmsReceiver : BroadcastReceiver() {
         val ts = parts.firstOrNull()?.timestampMillis ?: System.currentTimeMillis()
         if (body.isEmpty()) return
 
-        MessageStore.addIncoming(Channel.SMS, sender, body, ts, subscriptionId(intent))
+        val subscriptionId = subscriptionId(intent)
+        MessageStore.addIncoming(Channel.SMS, sender, body, ts, subscriptionId)
 
         // When Veil is the default app, both SMS_DELIVER and SMS_RECEIVED fire — only
         // notify once. Otherwise SMS_RECEIVED is the only broadcast we get.
@@ -50,7 +51,12 @@ class SmsReceiver : BroadcastReceiver() {
         else
             action == Telephony.Sms.Intents.SMS_RECEIVED_ACTION
         if (shouldNotify) {
-            Notifications.notifyMessage(context, sender, Contacts.nameFor(context, sender), body)
+            // The subscription id travels on the notification so a reply from the shade goes
+            // back out on the right line even with the archive locked, where there is no
+            // thread to look it up in.
+            Notifications.notifyMessage(
+                context, sender, Contacts.nameFor(context, sender), body, subscriptionId
+            )
         }
     }
 

@@ -208,6 +208,23 @@ fun SettingsScreen(
                     RowDivider()
                     ActionRow(
                         icon = Icons.Filled.BugReport, iconTint = SecondaryText,
+                        title = "Fake texts arriving while locked",
+                        subtitle = "Locks Echo, then lets four texts arrive into an archive with " +
+                            "no key. They queue in the spool; the shade has to keep all four. " +
+                            "Unlock and they should be in the inbox, unread and in order.",
+                        onClick = { toast(DebugTools.fakeIncomingLocked(context)) }
+                    )
+                    RowDivider()
+                    ActionRow(
+                        icon = Icons.Filled.BugReport, iconTint = SecondaryText,
+                        title = "What's waiting to be filed",
+                        subtitle = "How many queued arrivals the spool is holding, and whether " +
+                            "the archive is open.",
+                        onClick = { toast(DebugTools.spoolStatus()) }
+                    )
+                    RowDivider()
+                    ActionRow(
+                        icon = Icons.Filled.BugReport, iconTint = SecondaryText,
                         title = "Fake a picture message",
                         subtitle = "Builds the push a picture message really arrives as and runs " +
                             "it through the same header parser.",
@@ -229,6 +246,15 @@ fun SettingsScreen(
                             "per-conversation records, so the next launch migrates for real. " +
                             "Force-stop Echo afterwards.",
                         onClick = { toast(DebugTools.demoteToOldStore()) }
+                    )
+                    RowDivider()
+                    ActionRow(
+                        icon = Icons.Filled.History, iconTint = DangerRed,
+                        title = "Take the passcode off the archive",
+                        subtitle = "Puts the archive key back in the preferences the way it was " +
+                            "before the passcode held it, and removes the passcode. Set one " +
+                            "again and the re-wrap runs for real.",
+                        onClick = { toast(DebugTools.demoteArchiveKey()) }
                     )
                     RowDivider()
                     ActionRow(

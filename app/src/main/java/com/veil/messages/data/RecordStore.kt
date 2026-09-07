@@ -45,8 +45,10 @@ import javax.crypto.spec.SecretKeySpec
  * anything, so naming records after their ids would print the address book of everyone the
  * user has ever texted into a directory listing. A plain hash would not help much either:
  * ten digits is a space you can exhaust on a laptop. So the name is
- * `SHA-256(salt || id)`, with a random per-install salt kept in the encrypted preferences —
- * without it the listing is a set of unrelated hex strings.
+ * `SHA-256(salt || id)`, with a random per-install salt — without it the listing is a set of
+ * unrelated hex strings. Since S07 that salt travels inside the passcode-wrapped key blob
+ * rather than beside it in the preferences: left in the clear it would answer "does this phone
+ * have a thread with this number", which is most of what the names were hidden for.
  *
  * Losing the salt is not the same as losing the data: [readAll] reads whatever is in the
  * directory and takes each id from inside the record, so a store whose salt was regenerated
@@ -68,23 +70,41 @@ import javax.crypto.spec.SecretKeySpec
  * serialised — [MessageStore] holds its own lock across every mutation — but a sweep of
  * half-written temporary files racing another thread's write is the kind of bug that costs a
  * message and leaves nothing behind to find it by.
+ *
+ * ## The keys arrive late, and can leave
+ *
+ * Both the record key and the file-name salt are asked for on every call rather than held,
+ * because since S07 they exist only while the app is unlocked — they are unwrapped from the
+ * passcode at the moment it is entered and dropped again when the app locks. A locked store
+ * reads as empty and refuses to write, which is not a failure mode to paper over: it is why
+ * [Spool] exists.
  */
 class RecordStore(
     private val dir: File,
-    private val key: SecretKey,
-    private val nameSalt: ByteArray
+    private val keys: () -> ArchiveKey.Keys?
 ) {
+
+    /** For tests and for any caller holding the keys outright. */
+    constructor(dir: File, key: SecretKey, nameSalt: ByteArray) :
+        this(dir, { ArchiveKey.Keys(key, nameSalt) })
+
+    /** Thrown by [write] and [delete] when the archive is locked. Never reaches the UI. */
+    class Locked : IllegalStateException("the archive is locked")
 
     /** Everything readable in the directory, plus a count of what was not. See [readAll]. */
     data class Snapshot(val records: Map<String, ByteArray>, val damaged: Int)
 
     private val random = SecureRandom()
 
+    /** Whether the keys are available. False while the app is locked. */
+    val isOpen: Boolean get() = keys() != null
+
     /** The bytes stored under [id], or null if there is no such record or it cannot be read. */
     fun read(id: String): ByteArray? {
-        val file = File(dir, fileName(id))
+        val keys = keys() ?: return null
+        val file = File(dir, fileName(keys, id))
         if (!file.isFile) return null
-        val decoded = decode(runCatching { file.readBytes() }.getOrNull() ?: return null) ?: return null
+        val decoded = decode(keys, runCatching { file.readBytes() }.getOrNull() ?: return null) ?: return null
         // A record that decrypts but names a different id is one that has been moved into this
         // slot. Refusing it is cheap; handing back another conversation's messages is not.
         return if (decoded.first == id) decoded.second else null
@@ -92,11 +112,12 @@ class RecordStore(
 
     /** Replaces the record stored under [id]. Creates the directory on first use. */
     fun write(id: String, value: ByteArray) = synchronized(this) {
+        val keys = keys() ?: throw Locked()
         dir.mkdirs()
-        val name = fileName(id)
+        val name = fileName(keys, id)
         val tmp = File(dir, "$name.tmp")
         FileOutputStream(tmp).use { out ->
-            out.write(encode(id, value))
+            out.write(encode(keys, id, value))
             out.flush()
             out.fd.sync()
         }
@@ -107,7 +128,10 @@ class RecordStore(
     }
 
     /** Removes the record stored under [id]. Returns true if there was one. */
-    fun delete(id: String): Boolean = synchronized(this) { File(dir, fileName(id)).delete() }
+    fun delete(id: String): Boolean = synchronized(this) {
+        val keys = keys() ?: throw Locked()
+        File(dir, fileName(keys, id)).delete()
+    }
 
     /**
      * Every readable record in the directory, by id.
@@ -122,6 +146,7 @@ class RecordStore(
      * since they are by definition incomplete and the record they were replacing is intact.
      */
     fun readAll(): Snapshot = synchronized(this) {
+        val keys = keys() ?: return Snapshot(emptyMap(), 0)
         val files = dir.listFiles() ?: return Snapshot(emptyMap(), 0)
         val records = LinkedHashMap<String, ByteArray>()
         var damaged = 0
@@ -129,8 +154,8 @@ class RecordStore(
             val name = file.name
             if (name.endsWith(".tmp")) { file.delete(); continue }
             if (!name.endsWith(SUFFIX) || !file.isFile) continue
-            val decoded = decode(runCatching { file.readBytes() }.getOrNull() ?: ByteArray(0))
-            if (decoded == null || fileName(decoded.first) != name) { damaged++; continue }
+            val decoded = decode(keys, runCatching { file.readBytes() }.getOrNull() ?: ByteArray(0))
+            if (decoded == null || fileName(keys, decoded.first) != name) { damaged++; continue }
             records[decoded.first] = decoded.second
         }
         Snapshot(records, damaged)
@@ -143,15 +168,15 @@ class RecordStore(
 
     // --- The file itself ---------------------------------------------------------------
 
-    private fun fileName(id: String): String {
+    private fun fileName(keys: ArchiveKey.Keys, id: String): String {
         val digest = MessageDigest.getInstance("SHA-256").apply {
-            update(nameSalt)
+            update(keys.nameSalt)
             update(id.toByteArray(Charsets.UTF_8))
         }.digest()
         return digest.joinToString("") { "%02x".format(it) } + SUFFIX
     }
 
-    private fun encode(id: String, value: ByteArray): ByteArray {
+    private fun encode(keys: ArchiveKey.Keys, id: String, value: ByteArray): ByteArray {
         val idBytes = id.toByteArray(Charsets.UTF_8)
         require(idBytes.size <= 0xFFFF) { "record id is too long" }
         val plaintext = ByteBuffer.allocate(2 + idBytes.size + value.size)
@@ -162,7 +187,7 @@ class RecordStore(
 
         val nonce = ByteArray(NONCE_BYTES).also { random.nextBytes(it) }
         val ciphertext = Cipher.getInstance(CIPHER).apply {
-            init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, nonce))
+            init(Cipher.ENCRYPT_MODE, keys.data, GCMParameterSpec(TAG_BITS, nonce))
             updateAAD(AAD)
         }.doFinal(plaintext)
 
@@ -174,13 +199,13 @@ class RecordStore(
     }
 
     /** The id and value inside a record file, or null if the bytes are not one we can read. */
-    private fun decode(raw: ByteArray): Pair<String, ByteArray>? {
+    private fun decode(keys: ArchiveKey.Keys, raw: ByteArray): Pair<String, ByteArray>? {
         if (raw.size <= 1 + NONCE_BYTES) return null
         if (raw[0].toInt() != VERSION) return null
         val plaintext = runCatching {
             Cipher.getInstance(CIPHER).apply {
                 init(
-                    Cipher.DECRYPT_MODE, key,
+                    Cipher.DECRYPT_MODE, keys.data,
                     GCMParameterSpec(TAG_BITS, raw.copyOfRange(1, 1 + NONCE_BYTES))
                 )
                 updateAAD(AAD)
