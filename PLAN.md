@@ -671,7 +671,7 @@ the real install (`cmd package query-activities` confirms the debug manifest doe
 Both sessions rewrite every byte of stored data on a live device. Neither starts
 until S02 is verified.
 
-## S06 · Split the store · `L` — **code complete, device check pending**
+## S06 · Split the store · `L` — **done**
 
 Ledger §I. All conversations live as one JSON string under one prefs key, so every
 inbound text, status change and read-flag flip re-encrypts the entire archive.
@@ -684,10 +684,10 @@ inbound text, status change and read-flag flip re-encrypts the entire archive.
 - [x] Raise or remove the 2 000-message import cap once writes are cheap.
 - [x] Tests: migration from a v1 blob, idempotency on second launch, a store with
       one thread, a store with 5 000 messages.
-- [ ] **On-device:** on the debug install — seed, Developer ▸ *Put the old store back*,
-      force-stop, reopen, and confirm the same thread and message counts come back with
-      one file per thread under `no_backup/archive`. Then reopen again and confirm the
-      second launch reads records and does not re-migrate.
+- [x] **On-device:** the new build installed over the 1.12 debug install, so the store it
+      migrated was one the old code wrote. Export before and after, both decrypted on the
+      laptop: identical payloads. Second launch rewrites nothing; one arriving text rewrites
+      one record; Developer ▸ *Put the old store back* replays the whole thing.
 
 **Touches:** `data/MessageStore.kt`, `data/SecureStore.kt`, new `data/RecordStore.kt`,
 `sms/SmsImporter.kt`, `ui/SettingsScreen.kt`, the debug rig, and two new test classes.
@@ -786,12 +786,46 @@ takes its `RecordStore` as a parameter, so a v1 blob of 5 000 messages, a second
 half-written earlier attempt, a directory that cannot be written to, an unparseable blob and a
 record that has been altered on disk all run in a JVM test.
 
-**Not verified here: the phone.** No device was attached for this session, so the migration
-has not yet been watched running against a real encrypted store — which is exactly the half a
-unit test cannot answer, and the reason for the unticked box above. Settings ▸ Developer ▸
-*Put the old store back* exists to make that check repeatable rather than a one-shot you get
-on the day you upgrade. Until it has been run, this session is not done and nothing should be
-promoted to the real install.
+**On the phone** (Moto edge 50 fusion, `com.veil.messages.debug` upgraded in place over the
+1.12 build, so the store being migrated was one the *old* code wrote — the real Echo held the
+SMS role throughout and was never launched, installed over or read from):
+
+| | before | after |
+| --- | --- | --- |
+| `shared_prefs/veil_secure_store.xml` | 45 358 bytes | **3 310** — `conversations_v1` gone |
+| `no_backup/archive/` | did not exist | **6 `.rec` files**, one per thread |
+| record sizes | — | 367 · 409 · 608 · 1 190 · 1 470 · **28 033** (the 120-message thread) |
+| the inbox | 6 threads | the same 6, same order, same previews, draft intact |
+
+The evidence that it was *exact* rather than merely plausible is an encrypted export taken
+before the upgrade and another after, both decrypted on the laptop from the documented format
+alone: **the two payloads are identical** — 6 threads, 134 messages, 3 contacts, 5 quick
+replies, 1 draft, and all 134 message ids, timestamps, directions, read flags and delivery
+states matched field by field. Nothing was regenerated; the migration re-serialises the very
+objects it read. The two files carry different salt and nonce, as the format requires.
+
+Three more things the device answered that a unit test could not:
+
+- **A second launch does not touch the archive.** All six records were md5'd, the app was
+  force-stopped and reopened, and every hash was unchanged. The marker is doing its job; the
+  blob does not come back.
+- **One arriving text writes one thread.** Developer ▸ *Fake an incoming text*, with the six
+  records fingerprinted either side: **exactly one changed**, 1 470 → 1 686 bytes, and the
+  28 033-byte thread beside it was not rewritten. That is the whole session in one line — the
+  same text used to rewrite all 31 693 bytes and the 45 KB preferences file with them.
+- **The migration is repeatable, not a one-shot.** Developer ▸ *Put the old store back*
+  emptied `no_backup/archive` and pushed the preferences back to 46 014 bytes; a force-stop
+  and relaunch migrated again with no crash and the same six records. A third export decrypted
+  on the laptop: **0 messages lost, 0 altered, 134 carried through unchanged**, plus exactly
+  the one faked text that had arrived in between — still unread, which is what it should be.
+
+**Not verified here:** an interrupted migration on real hardware. Killing the process between
+writing the records and setting the marker is covered by a unit test and by the ordering, but
+the device was never actually cut off mid-write; there is no way to schedule that from adb
+that is not just a different code path. And the record store has only met 134 messages on a
+phone — the 5 000-message case is JVM-only, and the real install's 8 375 have not been through
+it. **That is the next thing to do before this goes near the real install**, and it wants a
+verified export in hand first.
 
 ## S07 · The passcode protects the data · `L`
 
@@ -1080,6 +1114,14 @@ session above, or delete it.
   **dropped.** `MainActivity` hand-rolls its back stack and nothing imported the library,
   so the choice was between adopting it and removing it; removing it is the smaller,
   reversible one. _(found in S00, closed in `chore/pin-lock-behaviour`)_
+
+- **The record store has met 134 messages on a phone, not 8 375.** The 5 000-message case is
+  proved in a JVM test and the migration is byte-exact on the rig, but the real install's
+  archive is sixty times the rig's and is the one that cannot be re-run. Before promoting any
+  of this to `com.veil.messages`: take an export from it, keep it off the phone, and only then
+  install. Worth timing the first launch too — the migration reads one blob and writes a few
+  hundred records with an `fsync` each, which is the one operation in the app whose cost grows
+  with the whole history. _(found in S06)_
 
 - **Lint has never been run here.** `abortOnError = false` and `checkReleaseBuilds =
   false`, and `:app:lintDebug` cannot resolve its androidTest classpath offline. Run it
