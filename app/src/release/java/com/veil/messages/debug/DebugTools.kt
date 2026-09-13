@@ -36,5 +36,7 @@ object DebugTools {
 
     fun demoteToOldStore(): String = ""
 
+    fun demotePreferences(context: Context): String = ""
+
     fun wipeMessages(): String = ""
 }

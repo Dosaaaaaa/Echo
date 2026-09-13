@@ -52,7 +52,10 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
-            isMinifyEnabled = false
+            // R8, from S08. Two things it buys an app that is only ever sideloaded: a smaller
+            // APK, and class and method names that no longer read like a map of the codebase to
+            // anyone who pulls it apart. See proguard-rules.pro for what is kept and why.
+            isMinifyEnabled = true
             // Without a keystore the APK would otherwise ship unsigned, and Android
             // refuses to install an unsigned APK. Debug signing keeps a fresh clone
             // installable; the debug key is public, so real builds need a keystore.

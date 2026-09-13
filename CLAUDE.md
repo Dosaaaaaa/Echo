@@ -107,10 +107,26 @@ Two shapes of storage, and it matters which one a new store uses:
 
 | | `SecureStore.getString` / `putString` | `SecureStore.records` |
 | --- | --- | --- |
-| Backed by | `EncryptedSharedPreferences` | a directory of AES-256-GCM files, one per record |
+| Backed by | a directory of AES-256-GCM files, one per key | a directory of AES-256-GCM files, one per record |
+| Key held by | the Android Keystore (`DeviceKey`) | the passcode (`ArchiveKey`) |
 | Value type | `String` | `ByteArray` |
-| A write costs | the whole value, re-encrypted | that one record |
 | Use for | the wrapped archive key, pins, drafts, quick replies, contacts, setup flags | conversations, and MMS parts in S14 |
+
+Both halves are the *same* `RecordStore` class with different keys — S08 folded the key/value
+half out of `androidx.security`'s `EncryptedSharedPreferences`, which never left alpha and is no
+longer maintained, and into the store S06 had already written and tested. There is one
+encrypted-storage format in this app; do not add a second.
+
+The library is still a dependency, for exactly one thing: `LegacyPrefs` reads a store written
+before that migration. It goes once the migration has been seen to run on the phone — that box
+is in S08. Nothing new may use it.
+
+**Every preferences write is durable** (write, `fsync`, rename), where `apply()` used to queue
+one. `putStringNow` now differs from `putString` only in reporting the failure.
+
+**Reads are not cached, on purpose.** `ArchiveKey.protect` writes the wrapped key and reads it
+back to prove it opens before deleting the only other copy; served out of memory that check
+proves nothing about the disk.
 
 A third shape arrived with S07: `SecureStore.spool`, a directory of entries sealed to a public
 key, holding what happened while the archive was locked. See below.
@@ -177,7 +193,9 @@ is re-encrypted, so a re-key cannot half-finish across an archive of thousands. 
 What this buys: pulling the data directory off the phone yields nothing, since the blob is
 inside the Keystore-backed preferences and the records' key is not in the directory in any
 form. What it does not: root on the running phone can read the blob and then attack a six-digit
-passcode offline against PBKDF2. Closing that wants a memory-hard KDF — S08.
+passcode offline against PBKDF2. Closing that wants a memory-hard KDF, which S08 looked at and
+deliberately left alone — see the Parking lot for the three reasons and what has to happen
+first.
 
 **Not covered by the passcode:** the `SecureStore` preferences themselves — contacts, pins,
 drafts, quick replies. They are Keystore-only, as they always were. Say so rather than implying
@@ -279,6 +297,19 @@ in the same commit — that is the only way S20 ends up possible.
 Requires Android SDK platform 36 and JDK 17–21. Release signing is opt-in via
 `keystore.properties`; without it the build falls back to debug signing so a fresh
 clone still installs.
+
+### The release build is minified, the debug one is not
+
+R8 is on from S08 (12.8 MB → 2.5 MB). Two consequences for anything written after it:
+
+- **Unit tests do not cover the shipped code.** They run against unminified classes; R8 is a
+  whole-program rewrite that happens afterwards. Anything that could change the *stored* format
+  has to be checked against a release build as well — the S08 device list says how.
+- **Never reach for a class, method or field by name at runtime.** Every serializer in this app
+  is named at the call site (`json.encodeToString(Conversation.serializer(), …)`), never the
+  reflective `encodeToString(value)` form, and that is why R8 needs almost no keep rules. The
+  one place a name still leaks into the data is `Channel` and `MsgStatus`, whose descriptors are
+  built from `Enum.name`; `proguard-rules.pro` keeps those constants and says why.
 
 ## Releases
 

@@ -374,6 +374,27 @@ object DebugTools {
     }
 
     /**
+     * Puts the preferences back where S08 found them — inside `androidx.security`'s
+     * `EncryptedSharedPreferences` — so the next launch runs that migration for real.
+     *
+     * The counterpart of [demoteToOldStore], and the more nervous of the two: what moves here
+     * includes `archive_key_wrapped_v1`, which is the 32 bytes the whole archive hangs off. A
+     * unit test can prove the copy is faithful; only a phone can prove it happens against a
+     * store that has been lived in, with a Keystore that has opinions.
+     *
+     * Nothing is cleared until the old store has been written *and read back*, and the running
+     * app is switched onto it, so this is a round trip rather than a leap. Afterwards: force-stop,
+     * reopen, and every message, contact, pin and draft must still be there — and the passcode
+     * must still be the passcode, which is the part worth checking first.
+     */
+    fun demotePreferences(context: Context): String {
+        val moved = SecureStore.demotePreferences(context.applicationContext)
+            ?: return "Could not write the old preferences — nothing changed"
+        return "$moved preference(s) put back in the old store. Force-stop Echo and reopen — " +
+            "the passcode, the messages and the contacts all have to survive the migration."
+    }
+
+    /**
      * Empties the message store. Contacts, pins and the passcode are left alone — this is for
      * re-running a migration from a clean slate, not for resetting the whole install.
      */

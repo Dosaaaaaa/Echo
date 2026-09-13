@@ -1000,15 +1000,150 @@ here is what a unit test cannot answer, and it wants a verified export in hand f
 - Time one passcode entry. It is one PBKDF2 derivation plus a directory walk, on the main
   thread, and it is now the slowest thing in the app.
 
-## S08 · Crypto library and build hardening · `M`
+## S08 · Crypto library and build hardening · `M` — **code complete, on-device verification outstanding**
 
 Ledger §II.
 
-- [ ] `androidx.security:security-crypto:1.1.0-alpha06` is an unmaintained alpha and
+- [x] `androidx.security:security-crypto:1.1.0-alpha06` is an unmaintained alpha and
       the whole archive lives in it. Migrate to Tink directly, or fold encryption into
       the file store from S06.
-- [ ] Turn on `isMinifyEnabled` with a keep rule for the `kotlinx.serialization` models.
+      → **Folded into the file store.** The premise had already been half-retired: S06 moved
+      the archive into `RecordStore` and S07 put it behind the passcode, so what was left in
+      the library was the small key/value half — including `archive_key_wrapped_v1`, which is
+      the 32 bytes the whole archive hangs off. The preferences are now one record per key
+      under a Keystore-wrapped data key, and Tink is not in the picture.
+- [x] Turn on `isMinifyEnabled` with a keep rule for the `kotlinx.serialization` models.
+- [ ] **Remove the `androidx.security` dependency itself.** It stays for one release as the
+      *reader* for stores written before this migration — the same "verify before you delete"
+      rule the sessions above turn on, applied to a dependency. It comes out once the migration
+      has been seen to run on the phone; nothing but `LegacyPrefs` and six `-dontwarn` lines
+      references it. Blocked on the device list below.
 - [ ] Verify a signed release build installs over the previous one without data loss.
+      → Not done; the phone was not available this session. See § *Still to verify on the phone*.
+
+**Touches:** new `data/DeviceKey.kt`, `data/Prefs.kt`, new `test/.../PrefsMigrationTest.kt`;
+`data/SecureStore.kt`, `data/RecordStore.kt`, `app/build.gradle.kts`, `app/proguard-rules.pro`,
+`ui/SettingsScreen.kt`, the debug rig, `README.md`.
+
+### What shipped
+
+- `data/DeviceKey.kt` — 32 random bytes wrapped by an AES-256-GCM key in the Android Keystore,
+  which is what `MasterKey` was doing and is where the preferences' encryption now starts.
+- `data/Prefs.kt` — the `Prefs` interface with its two implementations (`RecordPrefs`,
+  `LegacyPrefs`) and `PrefsMigration`, the one-shot copy.
+- `data/SecureStore.kt` — `openPrefs` decides which store an install is on, migrates it if it
+  is on the old one, and refuses to start on neither.
+- `app/proguard-rules.pro` — R8 on, with the three things worth keeping and why.
+- Settings ▸ Developer ▸ **Put the old preferences back**.
+
+### Decisions taken
+
+- **Folded in rather than migrated to Tink**, which was the other option written down. Using
+  Tink directly would have kept a megabyte of library, plus protobuf, to encrypt about 15 small
+  values — after S06 had already written and tested the exact thing needed. One encrypted-storage
+  format in the app instead of two, and the one that stays is the one with the tests.
+- **The preferences are a second `RecordStore`, not a second format.** Same directory-of-records
+  shape, same envelope, different key. The differences that looked like they might force a
+  separate class did not: the file-name salt is empty here on purpose (a conversation id is a
+  phone number; these are constants out of Echo's own source, and hiding them buys nothing that
+  the APK does not already give away), and every write is durable, which the archive's already
+  was.
+- **A wrapped data key, not the Keystore key used directly.** Partly because a Keystore AES key
+  built the safe way refuses a caller-supplied IV, so using it per record would mean a second
+  record format; mostly because every `Cipher.init` on a Keystore key is a round trip to the
+  keystore daemon, and this way there is one at startup instead of one per read.
+- **`DeviceKey.load` returns null rather than minting a fresh key** whenever records might exist
+  under an older one. This is the sharpest edge in the session and it is not about the
+  preferences: `archive_key_wrapped_v1` lives in them, and an *empty* preferences store reads to
+  `ArchiveKey` as a phone that has never had a passcode — so the next thing Echo would do is mint
+  a new archive key over eight thousand readable messages. Null means stop, and `SecureStore`
+  throws rather than starting. A launch that fails is recoverable; that is not, and it is also
+  exactly what happened before this session when `EncryptedSharedPreferences.create` threw.
+- **Every entry is written every time, and a resumed attempt overwrites rather than skips.** The
+  first draft skipped keys already present, to make a resumed migration cheap — and the test
+  written for it failed, because the proof step then has nothing to compare against. What is
+  proved before the old store is deleted has to be "the new one holds exactly what the old one
+  did", not "there is something under every key". The store is a handful of small files; cheap
+  was never worth buying.
+- **The marker lives in the new store, not "the old file is gone".** Deleting an entry is normal
+  here — `ArchiveKey` drops the Keystore-held key once the passcode holds it, the locker clears
+  the throttle on a correct passcode — and an old file consulted a second time would put those
+  back. A legacy key colliding with the marker's name refuses the migration outright rather than
+  silently overwriting the value; no Echo build has ever written one.
+- **`getAll()` failing is a safe failure and is left as one.** One damaged entry takes the whole
+  read with it, and there is no way to go per-entry without reimplementing the library. An
+  explicit list of every key name would rescue that case and would be a second copy of sixteen
+  constants to keep in step — for a failure whose cost is that the migration does not happen and
+  Echo runs on exactly what it ran on yesterday.
+- **R8 came second on purpose.** Tink is the only thing in the build R8 has an opinion about
+  (six compile-only annotations it cannot resolve), so the shrinker is easier to reason about
+  once the library is one file away from leaving. Those six `-dontwarn` lines are the last thing
+  it costs, and they are annotated as going with it.
+- **The enum constants are kept explicitly.** `Channel` and `MsgStatus` are plain `@Serializable`
+  enums, so their descriptor is built from `Enum.name` at runtime rather than from string
+  literals — and `Enum.name` is the field name. R8 as it stands renames the field and rewrites
+  the `<clinit>` string to match, so it happens to be right; every message on the phone carries a
+  `"status":"DELIVERED"` written by an earlier build, and a release that started writing
+  `"status":"i"` would make each of those conversations unreadable. Keeping the constants turns
+  luck into a contract. **Everything else in the stored format was already safe**: field names
+  and the `@SerialName` discriminators on `PendingOp` are compile-time literals, and every
+  serializer in this app is named at the call site rather than looked up reflectively.
+- **`isShrinkResources` left off.** Not asked for, and resource shrinking is the half of R8 whose
+  failures are invisible until a screen is opened — which is a phone away.
+
+### Verified
+
+243 unit tests pass (16 new in `PrefsMigrationTest`), 0 failures, 0 skipped, no compiler
+warnings. Debug and release both build. `AndroidManifest.xml` is unchanged from the previous
+commit, and the merged permission set in the minified release APK is identical to the
+unminified one — nine entries, the same nine as S07's.
+
+What R8 bought, measured by building the same commit both ways:
+
+| | unminified | minified |
+| --- | --- | --- |
+| `app-release.apk` | 12 810 887 bytes | **2 521 398** |
+| dex | 44 226 828 bytes | **3 005 088** |
+
+And what it kept: `MainActivity`, `VeilApp` and all six receivers keep their names, because the
+manifest names them; everything else in `com.veil.*` is renamed. The stored format was checked
+in the shipped dex rather than assumed — `conversationId`, `subscriptionId`, the four
+`@SerialName` discriminators, `echo-backup:v1` and the enum names are all still there, and
+`mapping.txt` shows `DELIVERED -> DELIVERED` after the keep rule that was added for it.
+
+Two bugs were found by the tests rather than by a phone: the skip-what-is-present optimisation
+that made the verification step vacuous, and — reading the diff back — `openLegacy` throwing
+straight out of `SecureStore.init` on a Tink failure, which would have been an app that will not
+start rather than an app that falls back.
+
+### Still to verify on the phone
+
+**None of the below has been done.** This session had no device, and every item is something a
+unit test cannot answer. It wants a verified export in hand first, and it belongs on the debug
+install before anything else:
+
+- Install over the S07 debug build so the store being migrated is one the *old* code wrote.
+  Afterwards `shared_prefs/veil_secure_store.xml` must be **gone**, `no_backup/prefs/` must hold
+  `key.bin` plus one `.rec` per preference, and the passcode must still be the passcode — that
+  last one is the whole session, because the passcode is verified by unwrapping
+  `archive_key_wrapped_v1` and that blob has just moved house.
+- `md5sum` every `no_backup/archive/*.rec` before and after. **They must be byte-identical**:
+  nothing in this session re-encrypts a message.
+- Contacts, pins, drafts and quick replies all still there, and a draft written afterwards
+  survives a force-stop — that is the durable-write path, which used to be `apply()`.
+- Developer ▸ *Put the old preferences back*, then force-stop and reopen: the migration runs
+  again and everything survives, as S06's does.
+- The failure path, which is the one worth engineering a phone for: with the migration
+  incomplete, Echo must be running on the *old* store and be indistinguishable from S07.
+- **The minified release build is the riskiest untested thing here**, because unit tests run
+  against unminified classes and R8 is a whole-program rewrite. Install a signed release over
+  the previous release and check, in order: it launches; the passcode opens it; every
+  conversation is there and its delivery states still read *Delivered* rather than blank (the
+  enum keep rule); a text sends and arrives; a backup exported from the release build decodes
+  on the laptop *and* in a debug build; a backup from a debug build restores into the release
+  one. That pair is what proves R8 did not change the stored format.
+- Time a cold launch. The preferences went from one file read to a directory of them, and the
+  first launch after upgrading does the migration on top.
 
 > **Ship `v1.14-echo` here.**
 
@@ -1275,12 +1410,37 @@ session above, or delete it.
   longer than six digits, which is a locker-UI change nobody has asked for yet. Say the limit
   out loud rather than implying the PIN is stronger than it is — `RELEASE_NOTES.md` does.
   _(found in S07)_
+  → **S08 did not take it, deliberately.** Three reasons, in order of weight. It is a third
+  irreversible data migration in one release, alongside the preferences move and R8, and two of
+  those already have no device behind them. It wants the passcode screen off the main thread
+  first — `verifyPin` is already the slowest interaction in the app and Argon2 or scrypt at any
+  honest setting is several times a PBKDF2 derivation — which is the parked item directly below.
+  And the only no-dependency route is hand-rolling scrypt, which the HKDF note in S07 is an
+  argument against even with RFC vectors to check it. It should be its own session, after the
+  busy state, and it should be the only migration in its release. _(deferred in S08)_
+
+- **A Keystore alias with nothing behind it.** The S08 migration deletes
+  `shared_prefs/veil_secure_store.xml` and leaves `_androidx_security_master_key_` in the
+  Keystore, where it unwrapped the keysets that lived inside that file. It now opens nothing at
+  all, so this is tidiness rather than exposure — but a device that has been through the
+  migration keeps an entry no code in the app can name any more. Worth deleting in the session
+  that removes the dependency, when there is a phone to confirm nothing else was using it.
+  _(found in S08)_
 
 - **`verifyPin` still blocks the main thread, and now does more.** It was 210 000 PBKDF2 rounds
   called straight from a Compose callback; it is now that plus unwrapping the key, a directory
   walk over every conversation record, and a spool drain. All of it correct, none of it on a
   background thread, and it is the slowest interaction in the app. Wants a busy state on the
   passcode screen rather than a faster derivation. _(found in S07)_
+
+- **Vault is still entirely on `androidx.security`, and is not minified either.**
+  `vault/src/main/java/com/veil/vault/data/SecureStore.kt` is the shape Echo's was before S08 —
+  one `EncryptedSharedPreferences` holding the whole encrypted address book — and
+  `vault/build.gradle.kts` has `isMinifyEnabled = false`. Everything S08 wrote is reusable
+  there, but Vault has its own store, its own migration risk and its own real data, so it is a
+  session and not a follow-on commit. S17 already plans to lift a shared contact model out of
+  Vault; doing this at the same time means one migration of that store rather than two.
+  _(found in S08)_
 
 - **Lint has never been run here.** `abortOnError = false` and `checkReleaseBuilds =
   false`, and `:app:lintDebug` cannot resolve its androidTest classpath offline. Run it

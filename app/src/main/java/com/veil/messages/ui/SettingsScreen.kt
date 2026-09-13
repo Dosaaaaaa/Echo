@@ -258,6 +258,15 @@ fun SettingsScreen(
                     )
                     RowDivider()
                     ActionRow(
+                        icon = Icons.Filled.History, iconTint = DangerRed,
+                        title = "Put the old preferences back",
+                        subtitle = "Writes contacts, pins, drafts and the wrapped archive key " +
+                            "back into the old encrypted preferences, so the next launch runs " +
+                            "that migration for real. Force-stop Echo afterwards.",
+                        onClick = { toast(DebugTools.demotePreferences(context)) }
+                    )
+                    RowDivider()
+                    ActionRow(
                         icon = Icons.Filled.DeleteSweep, iconTint = DangerRed,
                         title = "Delete all messages",
                         subtitle = "Empties the message store so a migration can be re-run from " +

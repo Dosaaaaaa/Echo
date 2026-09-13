@@ -221,7 +221,9 @@ class RecordStore(
 
     companion object {
         private const val VERSION = 1
-        private const val SUFFIX = ".rec"
+
+        /** Internal only so [DeviceKey] can ask whether a directory already holds records. */
+        internal const val SUFFIX = ".rec"
         private const val CIPHER = "AES/GCM/NoPadding"
         private const val NONCE_BYTES = 12
         private const val TAG_BITS = 128

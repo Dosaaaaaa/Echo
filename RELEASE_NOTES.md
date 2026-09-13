@@ -61,6 +61,22 @@ anyone had typed six digits. This release makes the passcode the key.
   thrown away until the new copy has been read back and checked, so an interrupted upgrade —
   a flat battery halfway through — costs nothing but a second attempt on the next launch.
 
+- **Nothing here is stored by somebody else's unfinished library any more.** Your contacts,
+  pinned threads, drafts, quick replies and the key to your messages used to sit inside a
+  Google storage library that never left alpha and is no longer maintained. They now use the
+  same encryption Echo already wrote for your conversations — the one with the tests. Same
+  strength, same hardware-backed key, one less thing that can stop being fixed.
+
+  This is another one-time move on first launch, arranged the same way: the old copy is deleted
+  only after the new one has been read back and checked, entry by entry. If anything fails,
+  Echo carries on with the old one and tries again next time.
+
+- **The app is a fifth of the size, and much less legible to anyone pulling it apart.** 12.8 MB
+  down to 2.5 MB. Everything unused is stripped out and the rest is renamed, so an APK lifted
+  off the phone no longer reads like a labelled diagram of how the locker and the archive work.
+  That is not what keeps your messages safe — the encryption is — but there was no reason to
+  hand it over.
+
 ### Privacy (unchanged)
 
 - No INTERNET permission, no Google services, no analytics, no cloud, no accounts.
