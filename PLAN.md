@@ -1225,6 +1225,10 @@ Needs S06 (binary in the store). Ledger §IV.
 - [ ] Be honest in the UI: SMS rides the signalling channel, MMS content transits the
       carrier's MMSC as a file. That is a different statement than "nothing leaves
       your phone" — make MMS an explicit opt-in in Settings, off by default.
+- [ ] **Check `intent.action` in `MmsReceiver.onReceive`.** It is exported and takes whatever
+      it is handed. What makes that safe today is the `BROADCAST_WAP_PUSH` permission guard on
+      the receiver, not the code — so the check is free hardening rather than a fix, and it
+      belongs in the session that rewrites this receiver anyway. Found by lint in S08.
 
 ## S15 · Send MMS · `L`
 
@@ -1296,6 +1300,10 @@ Ledger §V.
       convention has not already caught, then add a second locale to prove it works.
       `supportsRtl` is already true and the layouts use `AutoMirrored` icons, so only
       the strings are stuck.
+- [ ] **`Format.kt` caches the locale in three static fields.** `Locale.getDefault()` is read
+      once when the class loads, so changing the phone's language leaves every timestamp in
+      Echo formatted in the old one until the process restarts — which is exactly the bug a
+      second locale is being added to catch. Found by lint in S08.
 
 ## S21 · Appearance and small things · `M`
 
@@ -1442,9 +1450,24 @@ session above, or delete it.
   Vault; doing this at the same time means one migration of that store rather than two.
   _(found in S08)_
 
-- **Lint has never been run here.** `abortOnError = false` and `checkReleaseBuilds =
-  false`, and `:app:lintDebug` cannot resolve its androidTest classpath offline. Run it
-  once from a networked machine — it is the cheapest source of findings left.
+- ~~**Lint has never been run here.**~~ — **run in S08**, from a networked machine, which was
+  the only thing it needed: `:app:lintDebug` resolves its androidTest classpath fine with a
+  network and takes a minute. **8 errors, 18 warnings**, and the two that looked like security
+  findings are both lint not being able to see the guard:
+
+  | | count | what it is |
+  | --- | --- | --- |
+  | `MissingPermission` | 4 | **False positive.** Every one of those `notify()` calls is already inside a `runCatching`; lint does not recognise it as handling `SecurityException`. Do not "fix" these by adding a permission check. |
+  | `UnsafeProtectedBroadcastReceiver` | 1 | **Effectively false.** `MmsReceiver` is exported, but behind `android:permission="android.permission.BROADCAST_WAP_PUSH"`, which is signature-or-privileged — a third-party app cannot reach it with an explicit intent either. An `intent.action` check is still free hardening; **S14 rewrites this receiver, so it goes in there.** |
+  | `ConstantLocale` | 3 | **Real, and S20's.** `Format.kt` caches `Locale.getDefault()` in three static fields, so timestamps keep the old language if the phone's locale changes while Echo is running. Added to S20. |
+  | `ObsoleteSdkInt` | 2 | Dead code: an `SDK_INT >= 26` check in `Notifications.kt:92`, and a `mipmap-anydpi-v26` folder that could be `mipmap-anydpi`. Both trivial, neither urgent. |
+  | `GradleDependency` | 8 | Newer versions available. Worth a deliberate pass, not a drive-by. |
+  | `PermissionImpliesUnsupportedChromeOsHardware` | 4 | Chrome OS only — it wants `<uses-feature android:name="android.hardware.telephony" android:required="false"/>`. Irrelevant to a sideloaded phone app; ignore or add the tag. |
+  | `UseKtx`, `AutoboxingStateCreation` | 6 | Style and allocation nits. |
+
+  `abortOnError = false` and `checkReleaseBuilds = false` are still set, so none of this fails a
+  build. Turning them on means clearing the eight errors first — four of which are the false
+  positives above and want a `lint.xml` rather than a code change. _(closed in S08)_
 
 - **Untested pure logic**: `Format` still has no direct tests. `PhoneNumbers` and
   `LockState` now do — 26 cases pinning who counts as the same person, and the KDF,
