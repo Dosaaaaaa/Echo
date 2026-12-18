@@ -1484,3 +1484,192 @@ session above, or delete it.
   every failure ends in the same place (the button is not offered, the passcode still works)
   and it never touches the passcode blob, so the blast radius is one convenience. But it is the
   one file in this session whose first real exercise is a phone. _(found in S07)_
+
+- **The New Message screen still loses its text when Echo locks.** The thread composer did too
+  until `fix/keep-draft-on-lock`: locking empties the store before it takes the chat off the
+  screen, and the draft was asked whether its thread still existed at the one moment every
+  thread looks deleted (`keepsDraft` now answers that). New Message has no draft to keep at all
+  — its recipients and body are plain `remember` state, so the lock gate throws them away with
+  the screen, and the back stack, which survives the lock, reopens it empty. Holding the
+  half-typed state above the gate — in the `Screen.NewMessage` entry, or in `Drafts` under a
+  reserved key — would be enough. _(found in the December 2026 audit)_
+
+- **A call declined with a text never appears in Echo.** The audit first read the stub
+  `HeadlessSmsSendService` as dropping those replies. It does not: Telecom has sent that reply
+  itself, through `SmsManager`, since at least Android 9 (AOSP's `RespondViaSmsManager` at 9,
+  10 and main), so the caller gets the text whatever the stub does. What goes missing is the
+  record. A message sent by an app that is not the default lands in the system SMS provider,
+  which Echo only reads when it imports, so the thread never shows the answer. Picking it up
+  means watching the provider's sent box, which needs `READ_SMS` — the permission S18 plans to
+  hand back — so decide which of those wins before either session starts. Filling in the stub
+  is cheap, but nothing on a current phone is known to start it, and `adb` cannot (the caller
+  needs `SEND_RESPOND_VIA_MESSAGE`), so it would ship untested.
+  _(found in the December 2026 audit)_
+
+- **A failed send says so only inside its thread.** `SmsStatusReceiver` marks the message
+  *Not delivered* and posts nothing, so a text that fails after you have left the thread is
+  found by opening it. It is worst from the shade: a reply typed into a notification is
+  confirmed as "You: …" (`Notifications.showReplied`) before the radio has answered, and if it
+  then fails, nothing says so. The usual answer is a "Message not sent" notification with a
+  retry button, and S03's resend already gives that button something to call.
+  _(found in the December 2026 audit)_
+
+- **The importer files your own unsent texts as received.** `SmsImporter` queries every message
+  type and decides direction with `type != MESSAGE_TYPE_SENT`, so drafts, the outbox, and
+  failed and queued messages — all of them things *you* wrote — arrive as texts from the other
+  person. Failed ones should arrive as yours and *Not delivered*; drafts probably not at all.
+  Separately, `IMPORTED_FLAG` is set before `importExisting` runs rather than after it
+  succeeds, so a first import that is interrupted never retries by itself — Settings ▸ *Import
+  existing texts* is the only way back. The first touches stored data and wants a test in the
+  shape of `MessageStoreMergeTest`. _(found in the December 2026 audit)_
+
+- **Their texts are dated by the carrier's clock, yours by the phone's.** `SmsReceiver` stores
+  the service centre's timestamp (`timestampMillis`) and `addOutgoing` stores
+  `System.currentTimeMillis()`, so a carrier whose clock runs behind files a reply above the
+  message it answers. The provider keeps both — `date` is when the phone received a text,
+  `date_sent` is the network's — and arrival is the one to sort by. The same root causes a
+  quieter loss: the network's timestamp has one-second resolution and `MessageStore.append`'s
+  duplicate check is an exact match on body, time and direction, so "ok", "ok" inside one
+  second is filed once. Changing which time is stored changes the archive, so it wants a test
+  before it wants a phone; S11's message details is where the network's time would show.
+  _(found in the December 2026 audit)_
+
+- **Three small UI bugs, each with a session to go to.**
+  - A new message scrolls the thread to the bottom even while you are reading history
+    (`LaunchedEffect(messages.size)` in `ChatScreen`), and the thread is re-sorted on every
+    keystroke because the sort is not `remember`ed. Goes with S11's scroll-to-bottom.
+  - Times ignore the phone's 24-hour setting: `Format` hard-codes `"h:mm a"`. S20 already owns
+    `Format`'s locale caching.
+  - In dark mode the status-bar icons are dark on black. `themes.xml` has a light parent and
+    `windowLightStatusBar` set to true, there is no `values-night`, and nothing in code sets the
+    bars' appearance while `VeilTheme` follows the system; a cold start in dark mode also
+    flashes white. Goes with S21's light/dark override, and comes before any glass work.
+
+  _(found in the December 2026 audit)_
+
+- **The locker trusts whoever is holding an unlocked Echo.** S12 is already about what a wrong
+  hand on the phone can do, so this is most likely its.
+  - *Change passcode* opens the create flow without asking for the current one
+    (`onChangePin = { rekeying = true }` in `MainActivity`), and *Export encrypted backup* and
+    *Delete all messages* ask for nothing either. Half a minute with an open Echo is enough to
+    take a full copy under someone else's passphrase, or to change the passcode on an archive
+    with no recovery. Ask for the passcode, or biometrics, first.
+  - Biometric unlock has no switch. `MainActivity` arms `BiometricKey` on every unlock wherever
+    the phone can do biometrics, so every enrolled finger or face — a partner's included —
+    opens the archive. Wants a toggle: off by default on new installs, left as it is on
+    existing ones.
+  - The cooldown runs on the wall clock (`System.currentTimeMillis()` in `verifyPin` and
+    `countFailure`), and `clampLockout` only catches a clock moved *back*. Setting it forward
+    ends a fifteen-minute cooldown at once. The platform's own keyguard counts with
+    `SystemClock.elapsedRealtime()`; restart the full cooldown after a reboot.
+  - An abandoned excursion leaves Echo unlocked. `onBackground` returns before recording
+    `backgroundedAt` during a trusted excursion, and with a grace period set,
+    `lockIfTimedOut` only locks when `backgroundedAt > 0`. So if a process's first trip to the
+    background is into a picker or the permission dialog and nobody comes back through it, Echo
+    reopens unlocked whenever it is next opened. Vault has the same code, and there the
+    excursion is tapping Call, Text or Email — the commonest way to leave it. Record the time
+    unconditionally, and let an excursion only lengthen the grace.
+
+  _(found in the December 2026 audit)_
+
+- **The shade shows message text whenever the phone is unlocked, Echo locked or not.** Up to
+  `MAX_SHADE_MESSAGES` per thread, to anyone holding the phone and to every notification
+  listener on it — a watch, a sync app. Wants a *Show previews* setting, as iOS has; with
+  previews off, the locked shade's read-back (`standingLines`) simply counts.
+
+  **The real install may show it on the lock screen too.** The channel was created in
+  `34200e5` without `lockscreenVisibility`, which arrived the next day in `0bf1c7c`, and
+  Android ignores everything but the name, description, group and a lowered importance when a
+  channel already exists. What is left is each notification's own `VISIBILITY_PRIVATE`, which
+  only redacts when the phone-wide "show sensitive content" setting is off — and it is on by
+  default. Check by texting the locked phone from another one. If the body shows, the fix is a
+  new channel id and deleting the old one, which costs that channel's custom sound.
+  _(found in the December 2026 audit)_
+
+- **Hardening that has no session yet.**
+  - *The backup is the file built to leave the phone, and its key is the weakest here:* 210 000
+    PBKDF2 rounds and an eight-character minimum. Generate the passphrase, as Signal does with
+    thirty digits, or demand far more than eight; and raise the rounds to OWASP's 600 000.
+    Nothing breaks — `Backup` already reads up to a million rounds from an export's header.
+  - *A passcode change overwrites the only key blob before proving the new one.*
+    `ArchiveKey.protect` writes `WRAPPED_KEY` in place and reads it back afterwards; if the
+    read-back fails, the screen says the old passcode still works, and it no longer does. Its
+    own comment's rule — write, prove, only then delete — wants the new blob staged under a
+    second key and promoted after the check. Rare, and worth an `ArchiveKeyTest` case that
+    fails the read-back.
+  - *Accessibility and overlays.* `FLAG_SECURE` stops screenshots, not accessibility services
+    reading the screen. On Android 14+, `setAccessibilityDataSensitive(YES)` on the root view
+    keeps TalkBack working and shuts out services that are not accessibility tools, stalkerware
+    included, for no permission at all. `setHideOverlayWindows(true)` stops another app drawing
+    a fake keypad over the lock screen, but needs `HIDE_OVERLAY_WINDOWS` — install-time and
+    harmless, and still a line in the ledger before it lands.
+  - *Smaller.* The Copy-code clip is labelled with the code itself
+    (`NotificationCopyCodeReceiver`). The privacy card in Settings says the *passcode* is
+    encrypted (it is not stored at all) and that texts "never leave your phone" (backups do),
+    and does not say that contacts, drafts and pins sit outside the passcode, which
+    `CLAUDE.md` asks to be said. `RecordStore.write` fsyncs the file but not the directory
+    after the rename, and the read-back checks only see the page cache, so they cannot catch a
+    rename that never reached the disk.
+
+  _(found in the December 2026 audit)_
+
+- **Vault still has bugs Echo has fixed.** Its `LockState.fromHex` is the
+  `chunked(2).map { it.toInt(16) }` S07 found in Echo: a corrupt stored hash is a crash loop on
+  the passcode screen, and an odd-length one a passcode that is wrong forever. Its PIN guards
+  the screen and not the data, as Echo's did before S07, and the excursion bypass above
+  applies to it with Call as the trigger. Goes with the Vault store move above.
+  _(found in the December 2026 audit)_
+
+- **What real messengers do that no session plans yet**, roughly in order of value for effort:
+  - No notification for the thread on screen. Today it posts — sound, heads-up — and the open
+    chat's `LaunchedEffect` clears it a moment later. Skip the post and play a soft in-app tick.
+  - Tappable links, behind a guard. Links are copy-only now. Open them with `ACTION_VIEW` — the
+    browser holds `INTERNET`, Echo does not — after a sheet that shows the real host and warns
+    on `xn--` punycode, raw IP addresses, `user@host` tricks, shorteners and plain `http`.
+    Numbers go to `ACTION_DIAL`, addresses to `mailto:`.
+  - iPhone tapbacks shown as reactions: `Liked “…”`, `Loved “…”`, `Laughed at “…”`,
+    `Emphasized “…”`, `Questioned “…”` and `Disliked “…”` become a badge on the quoted bubble.
+    That fits S21's rule about reactions — it shows what arrived rather than faking what was
+    sent.
+  - One bank, one thread. Indian sender IDs arrive as `AX-HDFCBK-S` or `VM-HDFCBK-T`: an
+    operator-and-circle prefix that changes with the route, and since May 2025 a category
+    suffix (P, S, T or G). `PhoneNumbers.key` keeps the whole string, so one bank fans out
+    across several threads. Key on the middle part and show the suffix as a Promotional,
+    Service, Transactional or Government chip; `-P` is a free first cut for S09's spam folder.
+    A migration through `mergeByThreadKey`, with a test.
+  - Emoji-only messages drawn large, without a bubble.
+  - A few seconds' undo on send, since an SMS cannot be recalled. S10's undo is for deletes.
+  - Haptics: a tick per keypad digit, on send and on long-press, and a shake on a wrong
+    passcode — the lock screen has none. `performHapticFeedback` needs no `VIBRATE`.
+  - New Message: contact suggestions while typing in *To*, and the segment counter the thread
+    composer already has (`SmsLength`).
+  - *Mark all as read*; a large title that collapses as the list scrolls; and
+    `PredictiveBackHandler`, so a thread slides out under the thumb — back already goes
+    through `BackHandler`, so this adds rather than replaces.
+
+  _(found in the December 2026 audit)_
+
+- **A glass look, after Apple's.** The rule worth copying is Apple's own: glass is the
+  navigation layer floating over the content, never the content. The bars, the composer,
+  search, the compose button, menus and the lock keypad get it; bubbles and rows stay opaque;
+  no glass on glass. It only reads as glass when colour moves underneath, and the gradient
+  bubbles scrolling under the bars are exactly that.
+  - The dark-mode bar fix above comes first, then lists that draw under their bars: the bars
+    float on top and the list takes their height as `contentPadding`, where today the bars pad
+    the content.
+  - Blur from [Haze](https://chrisbanes.github.io/haze/latest/) (`hazeSource` / `hazeEffect`):
+    `RenderEffect` on Android 12+ and a tinted scrim below that, which covers minSdk 26.
+    `haze-materials` ships presets named after Apple's. Current releases build against a newer
+    Compose than this BOM, so bump the BOM in its own commit first.
+  - Optional refraction from Kyant's `io.github.kyant0:backdrop` (AGSL, Android 13+), for the
+    send button and keypad only.
+  - A 0.75 dp edge on a vertical gradient from 55 % to 8 % white does most of the work.
+  - The `AlertDialog` action sheets become an in-window menu over a screen blurred with
+    `Modifier.blur`, with the pressed bubble lifted beside it.
+  - A *Reduce transparency* switch in S21's Appearance group. Text on glass at 4.5:1 or better —
+    `SecondaryText` on the light background is about 3.2:1 today, and white on the top of the
+    send gradient about 2.9:1. Blur only the bars and the composer.
+  - No permission is involved, but diff the merged manifest after adding either library:
+    `androidx.biometric` brought `USE_FINGERPRINT` in last time.
+
+  _(found in the December 2026 audit)_
