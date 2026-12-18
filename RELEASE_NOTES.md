@@ -77,6 +77,11 @@ anyone had typed six digits. This release makes the passcode the key.
   That is not what keeps your messages safe — the encryption is — but there was no reason to
   hand it over.
 
+- **Locking no longer throws away what you were typing.** If Echo locked while a message was
+  half-written in a conversation, the text was gone when you came back — and with auto-lock on
+  *Immediately*, the default, stepping out to another app for a moment was enough. It now
+  waits in the composer, the same as when you simply leave the conversation.
+
 ### Privacy (unchanged)
 
 - No INTERNET permission, no Google services, no analytics, no cloud, no accounts.

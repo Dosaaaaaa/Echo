@@ -27,6 +27,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.veil.messages.data.ArchiveKey
 import com.veil.messages.data.Backup
 import com.veil.messages.data.BackupError
 import com.veil.messages.data.BackupPayload
@@ -36,6 +37,7 @@ import com.veil.messages.data.Drafts
 import com.veil.messages.data.MessageStore
 import com.veil.messages.data.Pins
 import com.veil.messages.data.SecureStore
+import com.veil.messages.data.keepsDraft
 import com.veil.messages.debug.DebugTools
 import com.veil.messages.lock.BiometricKey
 import com.veil.messages.lock.LockState
@@ -438,9 +440,12 @@ private fun AppRoot(
                     },
                     initialDraft = Drafts.get(s.id),
                     // A draft belongs to a thread that still exists — deleting the chat while
-                    // something is half-typed must not resurrect it in the inbox.
+                    // something is half-typed must not resurrect it in the inbox. Locking
+                    // takes this screen away with every thread already gone from the store,
+                    // so the question is only asked of an open archive: see keepsDraft.
                     onDraftChange = { text ->
-                        if (MessageStore.conversation(s.id) != null) Drafts.set(s.id, text)
+                        val exists = MessageStore.conversation(s.id) != null
+                        if (keepsDraft(ArchiveKey.isOpen, exists)) Drafts.set(s.id, text)
                         else Drafts.clear(s.id)
                     },
                     onDeleteConversation = {

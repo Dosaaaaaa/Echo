@@ -62,3 +62,23 @@ object Drafts {
         )
     }
 }
+
+/**
+ * Whether the text left in a thread's composer is kept when the thread closes.
+ *
+ * A draft belongs to a thread that still exists: delete a conversation with something
+ * half-typed in it and the text must not come back as a draft in the inbox. But a thread
+ * missing from [MessageStore] only means *deleted* while the archive is open. A locked archive
+ * holds no threads at all ([MessageStore.onLocked]), so every thread looks deleted — and
+ * locking is exactly what takes an open chat off the screen. That is how auto-lock threw away
+ * whatever was being typed: on its default of *immediately*, stepping out to another app
+ * mid-sentence was enough.
+ *
+ * Nothing can delete a thread while the archive is locked, so a locked archive always keeps
+ * the text.
+ *
+ * Outside [Drafts] on purpose: the object reads [SecureStore] as it starts, and this has to run
+ * in a JVM test.
+ */
+internal fun keepsDraft(archiveOpen: Boolean, threadExists: Boolean): Boolean =
+    threadExists || !archiveOpen
