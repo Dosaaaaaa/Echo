@@ -865,6 +865,8 @@ derivation, and its hash lives inside the store the key already opened.
 - [ ] **On-device:** not done. The phone was unreachable over adb for the whole of this
       session — see § *Still to verify on the phone* below, which is the list to work through
       before any of this goes near `com.veil.messages`.
+      → Begun on 19 December 2026, on the debug install: the byte-identical check passed. The
+      list below says what else was seen and what is still open.
 
 **Done when:** pulling the app's data directory off a rooted debug device yields
 nothing readable without the PIN.
@@ -973,15 +975,25 @@ wrong key-encryption key on a live install is an archive nothing opens.
 session and never came back (`adb connect` timed out; the host could not ping it). Everything
 here is what a unit test cannot answer, and it wants a verified export in hand first:
 
+The items marked → were seen on 19 December 2026, on the debug install. It was still the S06
+build, so this session's migration and S08's ran back to back on the same launch. Everything
+unmarked is still open.
+
 - Install over the S06 debug build, so the store being migrated is one the *old* code wrote.
   `md5sum` every `no_backup/archive/*.rec` before and after the first passcode entry: **they
   must be byte-identical.** That is the whole claim of the session — the key was re-wrapped
   and no message was touched — and it is a stronger check than comparing exports.
+  → **Done.** All six records byte-identical after the first passcode entry, and still
+  identical after half an hour of locking, unlocking and drafting on top.
 - Confirm `archive_key_v1`, `archive_name_salt_v1`, `lock_pin_hash`, `lock_pin_salt` and
   `lock_pin_kdf` are gone from `shared_prefs/veil_secure_store.xml` afterwards, and
   `archive_key_wrapped_v1` is there.
+  → Overtaken by S08: the whole file is gone, and the records under `no_backup/prefs` are named
+  by hash, so no key can be looked for by name any more.
 - Lock, and confirm `no_backup/archive` is unreadable: force-stop, relaunch, and check the
   inbox is empty until the passcode is entered.
+  → Half: the first launch after the install — a fresh process — opened on the passcode
+  screen. Not tried with a force-stop.
 - Developer ▸ *Fake texts arriving while locked*: four `.spl` files appear, the shade holds all
   four as one notification per sender, and unlocking files them unread and in order with their
   own timestamps. Then check the spool directory is empty.
@@ -997,8 +1009,13 @@ here is what a unit test cannot answer, and it wants a verified export in hand f
   message is still there — the migration is repeatable, as S06's is.
 - Biometric unlock: the fingerprint button appears only after one passcode unlock has armed it,
   opens the archive, and stops being offered after a new fingerprint is enrolled.
+  → The first two seen: no fingerprint button on the first passcode screen, one on every
+  passcode screen after the first unlock, and a fingerprint opened the archive with the open
+  thread and its draft intact. A new enrolment not tried.
 - Time one passcode entry. It is one PBKDF2 derivation plus a directory walk, on the main
   thread, and it is now the slowest thing in the app.
+  → The first entry, which also re-wraps the key, held the main thread for 2,025 ms on the edge
+  50 fusion (`InputDispatcher` reports it). An ordinary entry not timed yet.
 
 ## S08 · Crypto library and build hardening · `M` — **code complete, on-device verification outstanding**
 
@@ -1018,6 +1035,9 @@ Ledger §II.
       rule the sessions above turn on, applied to a dependency. It comes out once the migration
       has been seen to run on the phone; nothing but `LegacyPrefs` and six `-dontwarn` lines
       references it. Blocked on the device list below.
+      → The migration has now run on the debug install (19 December 2026). The real install
+      has not taken it: it is still the 16 August build, from before S06, and it is the store
+      the reader is kept for — see the Parking lot.
 - [ ] Verify a signed release build installs over the previous one without data loss.
       → Not done; the phone was not available this session. See § *Still to verify on the phone*.
 
@@ -1122,15 +1142,25 @@ start rather than an app that falls back.
 unit test cannot answer. It wants a verified export in hand first, and it belongs on the debug
 install before anything else:
 
+The items marked → were seen on 19 December 2026, on the debug install; the unmarked ones are
+still open.
+
 - Install over the S07 debug build so the store being migrated is one the *old* code wrote.
   Afterwards `shared_prefs/veil_secure_store.xml` must be **gone**, `no_backup/prefs/` must hold
   `key.bin` plus one `.rec` per preference, and the passcode must still be the passcode — that
   last one is the whole session, because the passcode is verified by unwrapping
   `archive_key_wrapped_v1` and that blob has just moved house.
+  → Seen on 19 December 2026, over the S06-era debug build rather than S07's, so both
+  migrations ran on the same launch: the file gone, `key.bin` plus eleven records in its
+  place, and the passcode still the passcode.
 - `md5sum` every `no_backup/archive/*.rec` before and after. **They must be byte-identical**:
   nothing in this session re-encrypts a message.
+  → **Done** — see S07's list.
 - Contacts, pins, drafts and quick replies all still there, and a draft written afterwards
   survives a force-stop — that is the durable-write path, which used to be `apply()`.
+  → Partly: the seeded draft and the quick replies came through, and so did the auto-lock
+  setting and the flag that stops the default-SMS dialog coming back. Contacts and pins not
+  looked at; no force-stop yet.
 - Developer ▸ *Put the old preferences back*, then force-stop and reopen: the migration runs
   again and everything survives, as S06's does.
 - The failure path, which is the one worth engineering a phone for: with the migration
@@ -1144,6 +1174,8 @@ install before anything else:
   one. That pair is what proves R8 did not change the stored format.
 - Time a cold launch. The preferences went from one file read to a directory of them, and the
   first launch after upgrading does the migration on top.
+  → The first launch after upgrading, migration included: 1.3 s to the first frame
+  (`Displayed +1s317ms`). An ordinary cold launch not timed yet.
 
 > **Ship `v1.14-echo` here.**
 
@@ -1494,7 +1526,9 @@ session above, or delete it.
   reopened it empty. They now live in a `NewMessageDraft` held by the `Screen.NewMessage`
   entry. That is memory, not disk: a process the system kills in the background still loses
   it, along with the back stack, where a thread's draft is persisted. Persisting this one would
-  first want somewhere in the inbox to show it. _(found in the December 2026 audit, closed in
+  first want somewhere in the inbox to show it. Both fixes were seen on the phone on
+  19 December 2026: after a real lock, a thread's draft came back, and so did a New Message's
+  chip, half-typed number and text. _(found in the December 2026 audit, closed in
   `fix/keep-draft-on-lock`)_
 
 - **A call declined with a text never appears in Echo.** The audit first read the stub
@@ -1676,3 +1710,15 @@ session above, or delete it.
     `androidx.biometric` brought `USE_FINGERPRINT` in last time.
 
   _(found in the December 2026 audit)_
+
+- **The real install will take three migrations in one update.** On 19 December 2026 it was
+  still `1.12-echo` as installed on 16 August at 00:02 — three minutes before `4688835` was
+  committed, so that code or close to it, and from before S00. The first update it takes
+  carries everything since, among it S06's split of the archive, S07's re-wrap under the
+  passcode and S08's move off `EncryptedSharedPreferences`, back to back, on the only copy of
+  its messages — and it has no export to fall back on until that same update gives it one.
+  The debug install has now run S07 and S08 together; nothing has run all three. Rehearse them
+  on a debug install that starts from that build — but a debug build of `4688835` installs as
+  `com.veil.messages` itself, because the `.debug` suffix only arrived in `a813901` on
+  29 August. Put the suffix on before building it, or the rehearsal lands on the real Echo.
+  _(found while verifying S07 and S08 on the phone)_
