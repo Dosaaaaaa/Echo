@@ -4,13 +4,18 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,6 +23,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -119,8 +125,20 @@ class MainActivity : FragmentActivity() {
 
         pendingCompose.value = composeTargetFrom(intent)
 
+        // Before setContent, so the first frame is already laid out under the bars.
+        drawUnderBars(dark = isNight(resources.configuration))
+
         setContent {
-            VeilTheme {
+            val dark = isSystemInDarkTheme()
+            // uiMode is in configChanges, so switching the phone to dark mode recomposes this
+            // without recreating the activity, and the bars would keep their daytime icons.
+            // Keyed on the value VeilTheme is given rather than read from the system, so S21's
+            // light/dark override will carry the bars with it.
+            DisposableEffect(dark) {
+                drawUnderBars(dark)
+                onDispose {}
+            }
+            VeilTheme(darkTheme = dark) {
                 // Wraps every text field in the app, so the keyboard is told not to learn
                 // from anything typed into Echo.
                 NoKeyboardLearning {
@@ -576,6 +594,30 @@ private fun openAppSettings(activity: FragmentActivity) {
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null))
     )
 }
+
+/**
+ * Lays the app out under the status and navigation bars, with their icons dark on a light
+ * screen and light on a dark one.
+ *
+ * The icons used to come from the window theme alone, which asked for dark ones in every
+ * mode, so in dark mode the clock and battery were drawn black on black. Android 15 and later
+ * put every app under its bars whatever it asks for; this does the same on older phones, which
+ * is what the screens' inset padding was written for.
+ *
+ * The scrims only show before Android 10, which does not shade the navigation buttons itself.
+ * They are the activity library's own defaults, which it keeps private.
+ */
+private fun ComponentActivity.drawUnderBars(dark: Boolean) = enableEdgeToEdge(
+    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+    navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { dark }
+)
+
+private val LIGHT_SCRIM = Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
+private val DARK_SCRIM = Color.argb(0x80, 0x1B, 0x1B, 0x1B)
+
+/** What [isSystemInDarkTheme] reads, for the one place that runs before composition. */
+private fun isNight(config: Configuration): Boolean =
+    (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
 // Class 3 ("strong") biometrics only: convenience unlocks like camera-based face
 // recognition are too easy to spoof to guard a private message archive.

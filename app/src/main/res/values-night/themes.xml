@@ -1,0 +1,17 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!--
+        Dark mode used to get the light theme above, so a cold launch flashed white before the
+        first frame and the status bar started out with dark icons on a black screen.
+
+        This only covers the window until Compose takes over: MainActivity sets the bars again
+        whenever VeilTheme changes, which matters because uiMode is in configChanges and the
+        theme is never re-read.
+    -->
+    <style name="Theme.Veil" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+    </style>
+</resources>

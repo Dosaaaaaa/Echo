@@ -1577,10 +1577,17 @@ session above, or delete it.
     keystroke because the sort is not `remember`ed. Goes with S11's scroll-to-bottom.
   - Times ignore the phone's 24-hour setting: `Format` hard-codes `"h:mm a"`. S20 already owns
     `Format`'s locale caching.
-  - In dark mode the status-bar icons are dark on black. `themes.xml` has a light parent and
-    `windowLightStatusBar` set to true, there is no `values-night`, and nothing in code sets the
-    bars' appearance while `VeilTheme` follows the system; a cold start in dark mode also
-    flashes white. Goes with S21's light/dark override, and comes before any glass work.
+  - ~~In dark mode the status-bar icons are dark on black.~~ — **fixed in
+    `feat/glass-groundwork`.** `themes.xml` had a light parent and `windowLightStatusBar` set
+    to true, there was no `values-night`, and nothing in code set the bars' appearance while
+    `VeilTheme` followed the system; a cold start in dark mode also flashed white. Now
+    `values-night` has a dark window theme whose background is `DarkColors.background`
+    (`colors.xml` in both, cross-referenced from `Theme.kt`), and `MainActivity` sets the bars
+    with `enableEdgeToEdge` from the value `VeilTheme` is given, before the first frame and
+    again whenever it changes — `uiMode` is in `configChanges`, so the theme is read once. That
+    also puts older phones under their bars, as Android 15 already did. S21's override still
+    has to reach the *window*, probably through `UiModeManager.setApplicationNightMode`
+    (API 31+); otherwise a cold start follows the system and then flips.
 
   _(found in the December 2026 audit)_
 

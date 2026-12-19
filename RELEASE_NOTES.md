@@ -83,6 +83,11 @@ anyone had typed six digits. This release makes the passcode the key.
   left it: in the conversation, or on the New Message screen with its recipients still filled
   in.
 
+- **Dark mode looks right from the first frame.** The clock and battery at the top of the
+  screen were drawn black on Echo's black background, so they all but disappeared, and opening
+  Echo in dark mode flashed white before anything else appeared. Both now follow your phone's
+  setting, including when you switch it with Echo open.
+
 ### Privacy (unchanged)
 
 - No INTERNET permission, no Google services, no analytics, no cloud, no accounts.
