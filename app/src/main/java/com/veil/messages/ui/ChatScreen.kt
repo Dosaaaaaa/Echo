@@ -155,7 +155,7 @@ fun ChatScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            Column(Modifier.statusBarsPadding()) {
+            Column(Modifier.barBackdrop().statusBarsPadding()) {
                 if (selecting) {
                     // Selection takes the header over entirely, the way a picker should.
                     Row(
@@ -246,7 +246,7 @@ fun ChatScreen(
         bottomBar = {
             if (conversation != null) {
                 val quickReplies by QuickReplies.replies.collectAsState()
-                Column(Modifier.navigationBarsPadding().imePadding()) {
+                Column(Modifier.barBackdrop().navigationBarsPadding().imePadding()) {
                     HorizontalDivider(color = Divider)
                     // Tap-to-send canned replies for quick responses (e.g. "Can't talk right now").
                     if (quickReplies.isNotEmpty()) {
@@ -300,7 +300,7 @@ fun ChatScreen(
         }
     ) { padding ->
         Box(
-            Modifier.padding(padding).fillMaxSize()
+            Modifier.fillMaxSize()
                 .pointerInput(maxRevealPx) {
                     detectHorizontalDragGestures(
                         onDragStart = { settle?.cancel() },
@@ -317,7 +317,7 @@ fun ChatScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(vertical = 10.dp)
+                contentPadding = padding.clearOfBars(top = 10.dp, bottom = 10.dp)
             ) {
                 itemsIndexed(messages, key = { _, m -> m.id }) { i, msg ->
                     val prev = messages.getOrNull(i - 1)

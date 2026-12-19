@@ -352,6 +352,7 @@ private fun ContactPickerScreen(
                 subtitle = if (selected.isEmpty()) "Choose one or more" else "${selected.size} selected",
                 subtitleColor = if (selected.isEmpty()) SecondaryText else iMessageBlue,
                 onBack = onBack,
+                modifier = Modifier.barBackdrop(),
                 actions = {
                     TextButton(onClick = { onDone(selected.toList()) }) {
                         Text("Done", fontWeight = FontWeight.SemiBold, color = iMessageBlue)
@@ -377,7 +378,7 @@ private fun ContactPickerScreen(
                 )
             }
         } else {
-            LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.clearOfBars()) {
                 items(contacts, key = { it.id }) { c ->
                     val isChecked = c.number in selected
                     Row(

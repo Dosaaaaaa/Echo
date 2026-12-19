@@ -115,7 +115,7 @@ fun ContactsScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Column {
+            Column(Modifier.barBackdrop()) {
                 AppHeader(
                     title = "Contacts",
                     subtitle = if (contacts.isEmpty()) null else "${contacts.size} saved",
@@ -154,7 +154,7 @@ fun ContactsScreen(
                 onImport = { importFromPhone() }
             )
         } else {
-            LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.clearOfBars()) {
                 item(key = "privacy") {
                     PrivacyNote()
                     HorizontalDivider(color = Divider)

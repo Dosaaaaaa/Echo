@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -42,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import com.veil.messages.R
 import com.veil.messages.data.Backup
 import com.veil.messages.data.QuickReplies
 import com.veil.messages.debug.DebugTools
@@ -68,12 +70,20 @@ fun SettingsScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { AppHeader(title = "Settings", onBack = onBack) }
+        topBar = {
+            AppHeader(
+                title = stringResource(R.string.settings_title),
+                onBack = onBack,
+                modifier = Modifier.barBackdrop()
+            )
+        }
     ) { padding ->
         Column(
             Modifier
-                .padding(padding)
                 .verticalScroll(rememberScrollState())
+                // Inside the scroll, so the page starts clear of the header and then runs
+                // on under it — what contentPadding does for the lazy lists.
+                .padding(padding)
                 .padding(horizontal = 16.dp)
         ) {
             // --- Privacy posture ------------------------------------------------

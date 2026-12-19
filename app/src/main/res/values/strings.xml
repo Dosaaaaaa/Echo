@@ -68,4 +68,6 @@
     <string name="mms_from">Picture message from %1$s</string>
     <string name="mms_unknown_sender">Picture message</string>
     <string name="mms_unsupported">Echo can\'t open picture messages yet, so this one hasn\'t been downloaded.</string>
+
+    <string name="settings_title">Settings</string>
 </resources>

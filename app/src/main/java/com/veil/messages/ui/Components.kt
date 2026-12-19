@@ -6,9 +6,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -40,7 +43,10 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.veil.messages.ui.theme.AccentGradient
@@ -59,9 +65,10 @@ fun AppHeader(
     subtitle: String? = null,
     subtitleColor: Color = SecondaryText,
     onBack: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    Column(Modifier.statusBarsPadding()) {
+    Column(modifier.statusBarsPadding()) {
         if (onBack != null) {
             // Pushed screens: a slim strip carries the back affordance (left) and any
             // action icons (right), with the large title anchored just below it.
@@ -91,6 +98,39 @@ fun AppHeader(
             }
         }
     }
+}
+
+/**
+ * What a bar sits on, put once around the whole bar: the inbox's header and search field are
+ * one bar, not two.
+ *
+ * Lists used to stop at the edge of their bars. They now run on underneath, taking the bars'
+ * height as [clearOfBars] padding, so a bar has to hide what scrolls beneath it — for now with
+ * the screen's own background, which looks exactly as before. The glass look replaces this and
+ * nothing else.
+ *
+ * It also stops touches. With a list under the bar, a tap beside the title would otherwise go
+ * straight through and open whichever thread had scrolled there.
+ */
+@Composable
+fun Modifier.barBackdrop(): Modifier = this
+    .background(MaterialTheme.colorScheme.background)
+    .pointerInput(Unit) {}
+
+/**
+ * A Scaffold's padding handed to a list as its contentPadding, where it used to be applied
+ * around the list: the list now fills the screen, and only its first and last items rest clear
+ * of the bars. [top] and [bottom] are the list's own breathing room on top of that.
+ */
+@Composable
+fun PaddingValues.clearOfBars(top: Dp = 0.dp, bottom: Dp = 0.dp): PaddingValues {
+    val direction = LocalLayoutDirection.current
+    return PaddingValues(
+        start = calculateStartPadding(direction),
+        top = calculateTopPadding() + top,
+        end = calculateEndPadding(direction),
+        bottom = calculateBottomPadding() + bottom
+    )
 }
 
 /** The large title with its optional quiet subtitle — shared by both header layouts. */

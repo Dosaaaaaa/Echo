@@ -1700,7 +1700,11 @@ session above, or delete it.
   bubbles scrolling under the bars are exactly that.
   - The dark-mode bar fix above comes first, then lists that draw under their bars: the bars
     float on top and the list takes their height as `contentPadding`, where today the bars pad
-    the content.
+    the content. → Both done on `feat/glass-groundwork`. Each bar sits on
+    `Modifier.barBackdrop()` — the screen's own background for now, and the one place the glass
+    goes — which also swallows touches, or a tap beside a title would open the row scrolled
+    under it. Lists take `padding.clearOfBars()`; Settings pads inside its scroll to the same
+    effect; New Message is a form, nothing scrolls under its header, and it was left alone.
   - Blur from [Haze](https://chrisbanes.github.io/haze/latest/) (`hazeSource` / `hazeEffect`):
     `RenderEffect` on Android 12+ and a tinted scrim below that, which covers minSdk 26.
     `haze-materials` ships presets named after Apple's. → The BOM went to `2026.06.01`

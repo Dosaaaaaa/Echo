@@ -98,7 +98,7 @@ fun ConversationListScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Column {
+            Column(Modifier.barBackdrop()) {
                 // A quiet, living subtitle — gives the header a sense of state without
                 // shouting. Reads "premium dashboard" rather than "app".
                 AppHeader(
@@ -131,10 +131,10 @@ fun ConversationListScreen(
             conversations.isEmpty() -> EmptyInbox(Modifier.padding(padding))
             matches.isEmpty() -> NoResults(Modifier.padding(padding), query)
             else -> LazyColumn(
-                Modifier.padding(padding).fillMaxSize(),
+                Modifier.fillMaxSize(),
                 state = listState,
                 // The "Pinned" label brings its own top breathing room when it's there.
-                contentPadding = PaddingValues(top = if (pinned.isEmpty()) 4.dp else 0.dp, bottom = 4.dp)
+                contentPadding = padding.clearOfBars(top = if (pinned.isEmpty()) 4.dp else 0.dp, bottom = 4.dp)
             ) {
                 // Favourites ride at the top, above the reverse-chronological inbox.
                 if (pinned.isNotEmpty()) {
