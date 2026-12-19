@@ -98,7 +98,7 @@ dependencies {
     // >= 1.3.0 required for the ActivityResult APIs used with FragmentActivity.
     implementation("androidx.fragment:fragment-ktx:1.8.5")
 
-    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    val composeBom = platform("androidx.compose:compose-bom:2026.06.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")

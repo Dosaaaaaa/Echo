@@ -1703,8 +1703,13 @@ session above, or delete it.
     the content.
   - Blur from [Haze](https://chrisbanes.github.io/haze/latest/) (`hazeSource` / `hazeEffect`):
     `RenderEffect` on Android 12+ and a tinted scrim below that, which covers minSdk 26.
-    `haze-materials` ships presets named after Apple's. Current releases build against a newer
-    Compose than this BOM, so bump the BOM in its own commit first.
+    `haze-materials` ships presets named after Apple's. → The BOM went to `2026.06.01`
+    (Compose 1.11.4, Material3 1.4.0) on `feat/glass-groundwork`, and that is as far as this
+    toolchain goes: Compose 1.12 and later require AGP 9.1 and `compileSdk` 37. **Haze 1.6.10**
+    is the newest release that fits — Kotlin 2.1, Compose 1.8 or later, nothing in its
+    manifest. Haze 1.7.3 and all of 2.x are compiled with Kotlin 2.3–2.4 against Compose 1.12,
+    so taking them means moving AGP, Gradle, Kotlin and the SDK first: a session of its own,
+    with a release build checked on the rig, since R8 and the serialization plugin both move.
   - Optional refraction from Kyant's `io.github.kyant0:backdrop` (AGSL, Android 13+), for the
     send button and keypad only.
   - A 0.75 dp edge on a vertical gradient from 55 % to 8 % white does most of the work.
