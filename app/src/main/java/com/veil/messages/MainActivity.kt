@@ -52,6 +52,7 @@ import com.veil.messages.ui.ChatScreen
 import com.veil.messages.ui.ContactsScreen
 import com.veil.messages.ui.ConversationListScreen
 import com.veil.messages.ui.LockScreen
+import com.veil.messages.ui.NewMessageDraft
 import com.veil.messages.ui.NewMessageScreen
 import com.veil.messages.ui.NoKeyboardLearning
 import com.veil.messages.ui.PermissionScreen
@@ -83,7 +84,15 @@ private sealed interface Screen {
     data class NewMessage(
         val addresses: List<String> = emptyList(),
         val body: String? = null
-    ) : Screen
+    ) : Screen {
+        /**
+         * What has been typed so far. On the entry because the entry outlives the screen: the
+         * lock gate takes the screen away and leaves the back stack alone — see
+         * [NewMessageDraft]. Made with the entry, so every New Message screen starts from its
+         * own prefill rather than from whatever was typed into the last one.
+         */
+        val draft = NewMessageDraft(addresses, body)
+    }
     data object Settings : Screen
     data object Contacts : Screen
 }
@@ -462,6 +471,7 @@ private fun AppRoot(
                 )
             }
             is Screen.NewMessage -> NewMessageScreen(
+                draft = s.draft,
                 onBack = { pop() },
                 onSend = { addresses, body ->
                     addresses.forEach { SmsSender.send(activity, it, body) }
@@ -471,9 +481,7 @@ private fun AppRoot(
                     if (addresses.size == 1)
                         replaceTop(Screen.Chat(MessageStore.conversationId(Channel.SMS, addresses.first())))
                     else pop()
-                },
-                initialNumbers = s.addresses,
-                initialBody = s.body
+                }
             )
             is Screen.Contacts -> ContactsScreen(
                 onBack = { pop() },

@@ -1485,14 +1485,17 @@ session above, or delete it.
   and it never touches the passcode blob, so the blast radius is one convenience. But it is the
   one file in this session whose first real exercise is a phone. _(found in S07)_
 
-- **The New Message screen still loses its text when Echo locks.** The thread composer did too
-  until `fix/keep-draft-on-lock`: locking empties the store before it takes the chat off the
-  screen, and the draft was asked whether its thread still existed at the one moment every
-  thread looks deleted (`keepsDraft` now answers that). New Message has no draft to keep at all
-  — its recipients and body are plain `remember` state, so the lock gate throws them away with
-  the screen, and the back stack, which survives the lock, reopens it empty. Holding the
-  half-typed state above the gate — in the `Screen.NewMessage` entry, or in `Drafts` under a
-  reserved key — would be enough. _(found in the December 2026 audit)_
+- ~~**The New Message screen still loses its text when Echo locks.**~~ — **fixed in
+  `fix/keep-draft-on-lock`.** The thread composer lost its text the same way: locking empties
+  the store before it takes the chat off the screen, and the draft was asked whether its thread
+  still existed at the one moment every thread looks deleted (`keepsDraft` now answers that).
+  New Message had no draft at all — its recipients and body were plain `remember` state, so
+  the lock gate threw them away with the screen, and the back stack, which survives the lock,
+  reopened it empty. They now live in a `NewMessageDraft` held by the `Screen.NewMessage`
+  entry. That is memory, not disk: a process the system kills in the background still loses
+  it, along with the back stack, where a thread's draft is persisted. Persisting this one would
+  first want somewhere in the inbox to show it. _(found in the December 2026 audit, closed in
+  `fix/keep-draft-on-lock`)_
 
 - **A call declined with a text never appears in Echo.** The audit first read the stub
   `HeadlessSmsSendService` as dropping those replies. It does not: Telecom has sent that reply

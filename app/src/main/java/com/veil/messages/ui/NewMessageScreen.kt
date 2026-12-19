@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,25 +38,46 @@ import com.veil.messages.ui.theme.iMessageBlue
 import com.veil.messages.ui.theme.iMessageGreen
 
 /**
+ * What has been typed into a New Message screen: the recipients committed as chips, the number
+ * still being typed into *To*, and the message.
+ *
+ * It lives outside the screen, with whoever opened it, because the screen does not last as long
+ * as the message does. Locking takes every screen off the display — the lock gate composes the
+ * passcode screen in their place — and anything a screen only `remember`s goes with it, so a
+ * message being written when Echo locked came back to an empty screen. A thread's composer had
+ * the same loss and keeps its text in [com.veil.messages.data.Drafts]; a message with no thread
+ * yet has nowhere there to go, so `MainActivity` keeps this on the back-stack entry, which the
+ * lock leaves alone.
+ *
+ * Like a thread's draft, it sits outside the passcode, held in memory while Echo is locked.
+ * Unlike one, it is not on disk: if the system kills Echo in the background, it goes with the
+ * back stack it lives on.
+ */
+@Stable
+class NewMessageDraft(initialNumbers: List<String> = emptyList(), initialBody: String? = null) {
+    val recipients: SnapshotStateList<String> = mutableStateListOf<String>().apply {
+        addAll(initialNumbers.map { it.trim() }.filter { it.isNotBlank() }.distinct())
+    }
+    val number: MutableState<String> = mutableStateOf("")
+    val body: MutableState<String> = mutableStateOf(initialBody.orEmpty())
+}
+
+/**
  * Compose a brand-new text to one or more recipients — type a number directly or pick from
  * your private contacts on a dedicated full-screen chooser — then fire it off to everyone at once.
+ * Everything typed here is written into [draft], which the caller owns.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NewMessageScreen(
+    draft: NewMessageDraft,
     onBack: () -> Unit,
-    onSend: (addresses: List<String>, body: String) -> Unit,
-    initialNumbers: List<String> = emptyList(),
-    initialBody: String? = null
+    onSend: (addresses: List<String>, body: String) -> Unit
 ) {
     // Confirmed recipients (chips). Manual typing lives in [number] until it's committed.
-    val recipients = remember {
-        mutableStateListOf<String>().apply {
-            addAll(initialNumbers.map { it.trim() }.filter { it.isNotBlank() }.distinct())
-        }
-    }
-    var number by remember { mutableStateOf("") }
-    var body by remember { mutableStateOf(initialBody.orEmpty()) }
+    val recipients = draft.recipients
+    var number by draft.number
+    var body by draft.body
     var showPicker by remember { mutableStateOf(false) }
 
     // Everything the message will actually go to: committed chips plus whatever is still

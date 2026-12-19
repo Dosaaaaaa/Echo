@@ -78,9 +78,10 @@ anyone had typed six digits. This release makes the passcode the key.
   hand it over.
 
 - **Locking no longer throws away what you were typing.** If Echo locked while a message was
-  half-written in a conversation, the text was gone when you came back — and with auto-lock on
-  *Immediately*, the default, stepping out to another app for a moment was enough. It now
-  waits in the composer, the same as when you simply leave the conversation.
+  half-written, the text was gone when you came back — and with auto-lock on *Immediately*,
+  the default, stepping out to another app for a moment was enough. It now waits where you
+  left it: in the conversation, or on the New Message screen with its recipients still filled
+  in.
 
 ### Privacy (unchanged)
 
