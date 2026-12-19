@@ -20,6 +20,9 @@ object DebugTools {
     /** And they receive texts, whether or not they hold the SMS role. That is the app. */
     const val RECEIVES_LIVE_SMS = true
 
+    /** And they keep every screen out of screenshots and the recent-apps preview. */
+    const val BLOCKS_SCREENSHOTS = true
+
     fun seed(): String = ""
 
     fun replayReports(context: Context): String = ""

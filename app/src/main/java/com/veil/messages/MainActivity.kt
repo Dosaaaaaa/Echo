@@ -112,8 +112,10 @@ class MainActivity : FragmentActivity() {
         MessageStore.load()
 
         // Privacy: block screenshots and hide contents in the recent-apps preview,
-        // matching Vault's posture.
-        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        // matching Vault's posture. Release builds only — see DebugTools.
+        if (DebugTools.BLOCKS_SCREENSHOTS) {
+            window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        }
 
         pendingCompose.value = composeTargetFrom(intent)
 

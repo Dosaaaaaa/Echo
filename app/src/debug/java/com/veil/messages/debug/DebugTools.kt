@@ -67,6 +67,19 @@ object DebugTools {
      */
     const val RECEIVES_LIVE_SMS = false
 
+    /**
+     * Whether the window is marked secure, which keeps it out of screenshots, screen
+     * recordings and the recent-apps preview.
+     *
+     * Not in a debug build. `FLAG_SECURE` blanks the screen for `adb shell screencap` too, and
+     * the rig's only other view of the app is the accessibility dump — which says where every
+     * node is and nothing about what it looks like. That was enough while the work was about
+     * where messages go; it is not enough for work on how the app looks, which can only be
+     * checked by looking. This build holds fabricated threads — it never imports the phone's
+     * texts unless told to by hand, in Settings — so its screenshots have nothing to give away.
+     */
+    const val BLOCKS_SCREENSHOTS = false
+
     private val json = Json { encodeDefaults = true }
 
     private const val MINUTE = 60_000L
