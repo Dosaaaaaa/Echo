@@ -1,5 +1,40 @@
 # Echo — Release Notes
 
+## v1.15-echo — unreleased
+
+Some numbers you would rather not hear from. On most phones, blocking one makes its texts
+vanish; in Echo they stop interrupting you and are kept, quietly, where you can find them.
+
+### New
+
+- **Block a number without losing what it sends.** Long-press a conversation, or open the menu
+  inside one, and choose **Block**. Their texts still arrive and are kept, but they go to
+  **Spam**, at the bottom of your inbox, without a notification. Nothing is deleted, and
+  unblocking puts the conversation back exactly as it was, read and unread alike.
+
+- **Numbers you have blocked in your phone's own settings count too.** A conversation with
+  someone you blocked from the Phone app moves to Spam, and says so. Your phone stops their new
+  texts before Echo ever sees them, so unblocking them happens there, not in Echo.
+
+- **Your blocks are part of your backups.** Restoring one brings your blocked numbers back with
+  everything else, so Spam does not spill into your inbox on a new phone.
+
+### Privacy (unchanged)
+
+- No INTERNET permission, no Google services, no analytics, no cloud, no accounts.
+- **No new permissions.** Your SMS app may read the phone's blocklist without asking, and Echo
+  only reads it. It is never copied into Echo's storage.
+
+### Worth being plain about
+
+- **Blocking in Echo does not add the number to your phone's own blocklist.** That list makes
+  texts disappear before any app sees them, which is the opposite of keeping them. So a number
+  blocked in Echo can still call you.
+- **Picture messages from a blocked number still show a notice.** Echo cannot keep picture
+  messages yet, and the notice is the only sign one arrived; hiding it would lose the message.
+
+---
+
 ## v1.14-echo — unreleased
 
 Your passcode used to decide whether the app opened. It did not touch the messages: those were

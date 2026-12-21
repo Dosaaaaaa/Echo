@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import com.veil.messages.data.Blocklist
 import com.veil.messages.data.ContactStore
 import com.veil.messages.data.Drafts
 import com.veil.messages.data.MessageStore
@@ -13,6 +15,9 @@ import com.veil.messages.data.SecureStore
 import com.veil.messages.lock.LockState
 import com.veil.messages.util.Clip
 import com.veil.messages.util.Notifications
+import com.veil.messages.util.SystemBlocklist
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class VeilApp : Application() {
 
@@ -23,6 +28,7 @@ class VeilApp : Application() {
         QuickReplies.refresh()
         ContactStore.refresh()
         Pins.refresh()
+        Blocklist.refresh()
         Drafts.refresh()
         LockState.refreshSecurity()
         Notifications.ensureChannel(this)
@@ -36,6 +42,8 @@ class VeilApp : Application() {
                 // From Android 10 only the foreground app may touch the clipboard, so a copy
                 // whose minute ran out while Echo was away can only be cleared now.
                 Clip.clearIfDue(this@VeilApp)
+                // The phone's blocklist can change in the Phone app while Echo is away.
+                owner.lifecycleScope.launch(Dispatchers.IO) { SystemBlocklist.refresh(this@VeilApp) }
             }
         })
     }

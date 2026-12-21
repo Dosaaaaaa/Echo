@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
@@ -49,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.veil.messages.R
+import com.veil.messages.data.BlockedBy
+import com.veil.messages.data.Channel
 import com.veil.messages.data.Conversation
 import com.veil.messages.data.Message
 import com.veil.messages.data.MsgStatus
@@ -81,6 +84,9 @@ fun ChatScreen(
     onDeleteConversation: () -> Unit,
     onDeleteMessage: (String) -> Unit,
     onResend: (Message) -> Unit = {},
+    blockedBy: BlockedBy? = null,
+    onBlock: () -> Unit = {},
+    onUnblock: () -> Unit = {},
     initialDraft: String = "",
     onDraftChange: (String) -> Unit = {}
 ) {
@@ -94,6 +100,7 @@ fun ChatScreen(
     val title = conversation?.title?.let { rememberDisplayName(it) } ?: ""
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDeleteChat by remember { mutableStateOf(false) }
+    var confirmBlock by remember { mutableStateOf(false) }
     var actionsFor by remember { mutableStateOf<Message?>(null) }
     var pendingDelete by remember { mutableStateOf<Set<String>?>(null) }
     var selection by remember { mutableStateOf(emptySet<String>()) }
@@ -228,6 +235,21 @@ fun ChatScreen(
                                             messages.lastOrNull()?.let { selection = setOf(it.id) }
                                         }
                                     )
+                                    // Echo can take back only its own blocks; one made in the
+                                    // phone's settings is explained under the header instead.
+                                    if (conversation.channel == Channel.SMS && blockedBy != BlockedBy.PHONE) {
+                                        val blocking = blockedBy == null
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(stringResource(if (blocking) R.string.block_action else R.string.unblock_action))
+                                            },
+                                            leadingIcon = { Icon(Icons.Filled.Block, null, tint = iMessageBlue) },
+                                            onClick = {
+                                                menuOpen = false
+                                                if (blocking) confirmBlock = true else onUnblock()
+                                            }
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Delete conversation", color = DangerRed) },
                                         leadingIcon = {
@@ -240,6 +262,7 @@ fun ChatScreen(
                         }
                     }
                 }
+                if (!selecting && blockedBy != null) BlockedNotice(blockedBy, onUnblock)
                 HorizontalDivider(color = Divider)
             }
         },
@@ -348,6 +371,14 @@ fun ChatScreen(
                 }
             }
         }
+    }
+
+    if (confirmBlock) {
+        BlockDialog(
+            name = title,
+            onConfirm = { confirmBlock = false; onBlock() },
+            onDismiss = { confirmBlock = false }
+        )
     }
 
     if (confirmDeleteChat) {

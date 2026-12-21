@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.People
@@ -26,6 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -35,6 +39,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.veil.messages.R
+import com.veil.messages.data.Channel
 import com.veil.messages.data.ContactStore
 import com.veil.messages.data.Conversation
 import com.veil.messages.data.Drafts
@@ -62,10 +68,14 @@ fun ConversationListScreen(
     onDelete: (String) -> Unit,
     onMarkRead: (String) -> Unit,
     onMarkUnread: (String) -> Unit,
-    onTogglePin: (String) -> Unit
+    onTogglePin: (String) -> Unit,
+    spam: List<Conversation> = emptyList(),
+    onOpenSpam: () -> Unit = {},
+    onBlock: (address: String) -> Unit = {}
 ) {
     var pendingDelete by remember { mutableStateOf<Conversation?>(null) }
     var actionsFor by remember { mutableStateOf<Conversation?>(null) }
+    var pendingBlock by remember { mutableStateOf<Conversation?>(null) }
     var query by remember { mutableStateOf("") }
     val unreadTotal = conversations.sumOf { it.unreadCount }
     val context = LocalContext.current
@@ -128,8 +138,8 @@ fun ConversationListScreen(
         }
     ) { padding ->
         when {
-            conversations.isEmpty() -> EmptyInbox(Modifier.padding(padding))
-            matches.isEmpty() -> NoResults(Modifier.padding(padding), query)
+            conversations.isEmpty() && spam.isEmpty() -> EmptyInbox(Modifier.padding(padding))
+            matches.isEmpty() && query.isNotBlank() -> NoResults(Modifier.padding(padding), query)
             else -> LazyColumn(
                 Modifier.fillMaxSize(),
                 state = listState,
@@ -157,11 +167,17 @@ fun ConversationListScreen(
                         modifier = Modifier.animateItem()
                     )
                 }
+                // At the foot of the list: always there while Spam holds anything, never in
+                // the way of the threads that matter. Not a search result — search is for
+                // the inbox.
+                if (spam.isNotEmpty() && query.isBlank()) {
+                    item(key = "spam") { SpamEntry(spam, onOpenSpam, Modifier.animateItem()) }
+                }
             }
         }
     }
 
-    // Long-press action sheet: pin, toggle read/unread or delete.
+    // Long-press action sheet: pin, toggle read/unread, block or delete.
     actionsFor?.let { convo ->
         val name = rememberDisplayName(convo.title)
         val isPinned = Pins.keyFor(convo.title) in pinnedKeys
@@ -196,9 +212,20 @@ fun ConversationListScreen(
                             }
                             .padding(vertical = 14.dp)
                     )
+                    // Only a texter can be blocked; a local note has no sender.
+                    if (convo.channel == Channel.SMS) {
+                        HorizontalDivider(color = Divider)
+                        Text(
+                            stringResource(R.string.block_action),
+                            fontSize = 16.sp,
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable { pendingBlock = convo; actionsFor = null }
+                                .padding(vertical = 14.dp)
+                        )
+                    }
                     HorizontalDivider(color = Divider)
                     Text(
-                        "Delete conversation",
+                        stringResource(R.string.delete_conversation),
                         fontSize = 16.sp, color = DangerRed,
                         modifier = Modifier.fillMaxWidth()
                             .clickable { pendingDelete = convo; actionsFor = null }
@@ -212,21 +239,34 @@ fun ConversationListScreen(
     }
 
     pendingDelete?.let { convo ->
-        val name = rememberDisplayName(convo.title)
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text("Delete conversation?") },
-            text = {
-                Text("This permanently deletes your chat with $name and all of its messages from this device. This can't be undone.")
-            },
-            confirmButton = {
-                TextButton(onClick = { onDelete(convo.id); pendingDelete = null }) {
-                    Text("Delete", color = DangerRed)
-                }
-            },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
+        DeleteConversationDialog(
+            name = rememberDisplayName(convo.title),
+            onConfirm = { onDelete(convo.id); pendingDelete = null },
+            onDismiss = { pendingDelete = null }
         )
     }
+
+    pendingBlock?.let { convo ->
+        BlockDialog(
+            name = rememberDisplayName(convo.title),
+            onConfirm = { onBlock(convo.title); pendingBlock = null },
+            onDismiss = { pendingBlock = null }
+        )
+    }
+}
+
+/** Asked before a whole thread goes, from the inbox or from Spam. */
+@Composable
+internal fun DeleteConversationDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.delete_conversation_title)) },
+        text = { Text(stringResource(R.string.delete_conversation_body, name)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(stringResource(R.string.delete_action), color = DangerRed) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
+    )
 }
 
 /**
@@ -243,9 +283,9 @@ private fun matchesQuery(convo: Conversation, name: String, query: String): Bool
     return convo.messages.any { it.body.contains(q, ignoreCase = true) }
 }
 
-/** One inbox row plus its hairline — shared by the pinned group and the rest of the list. */
+/** One inbox row plus its hairline — shared by the pinned group, the rest of the list and Spam. */
 @Composable
-private fun ConversationEntry(
+internal fun ConversationEntry(
     convo: Conversation,
     isPinned: Boolean,
     draft: String,
@@ -351,6 +391,35 @@ private fun ConversationRow(
                 UnreadBadge(convo.unreadCount)
             }
         }
+    }
+}
+
+/**
+ * The way into Spam. Quiet on purpose: a blocked number's texts arrive without a sound, and
+ * the inbox should not start nagging about them instead — but they are never out of reach.
+ */
+@Composable
+private fun SpamEntry(spam: List<Conversation>, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val threads = pluralStringResource(R.plurals.spam_entry_threads, spam.size, spam.size)
+    val unread = spam.sumOf { it.unreadCount }
+    Row(
+        modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Filled.Block, null, tint = SecondaryText, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.spam_title), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                if (unread > 0) stringResource(R.string.spam_entry_with_unread, threads, unread) else threads,
+                fontSize = 13.sp, color = SecondaryText
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+            tint = SecondaryText.copy(alpha = 0.6f), modifier = Modifier.size(22.dp)
+        )
     }
 }
 

@@ -65,6 +65,7 @@ class BackupTest {
                 Contact("c2", "Vikram Shet", "+919900067890")
             ),
             pinned = listOf("9900012345"),
+            blocked = listOf("vm-alerts"),
             quickReplies = listOf("On my way", "Can't talk right now"),
             drafts = mapOf(a to "half a sentence that was never sent")
         )
@@ -79,6 +80,7 @@ class BackupTest {
         assertEquals(original.appVersion, restored.appVersion)
         assertEquals(original.contacts, restored.contacts)
         assertEquals(original.pinned, restored.pinned)
+        assertEquals(original.blocked, restored.blocked)
         assertEquals(original.quickReplies, restored.quickReplies)
         assertEquals(original.drafts, restored.drafts)
         assertEquals(original.conversations.size, restored.conversations.size)
@@ -102,6 +104,17 @@ class BackupTest {
 
         assertEquals("unread flag", 1, thread.messages.count { !it.read })
         assertEquals("unread count is rebuilt", 1, thread.unreadCount)
+    }
+
+    @Test
+    fun `a backup written before blocking existed reads as nobody blocked`() {
+        // Every backup made before S09 lacks the field entirely. It has to read, and read as
+        // an empty list, or a restore from any of them would be refused.
+        val older = """{"exportedAt":1,"appVersion":"1.13-echo","pinned":["9900012345"]}"""
+        val payload = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            .decodeFromString(BackupPayload.serializer(), older)
+        assertEquals(listOf("9900012345"), payload.pinned)
+        assertEquals(emptyList<String>(), payload.blocked)
     }
 
     @Test

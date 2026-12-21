@@ -35,11 +35,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.veil.messages.data.ArchiveKey
 import com.veil.messages.data.Backup
+import com.veil.messages.data.BlockedBy
+import com.veil.messages.data.Blocklist
 import com.veil.messages.data.BackupError
 import com.veil.messages.data.BackupPayload
 import com.veil.messages.data.Restore
 import com.veil.messages.data.Channel
 import com.veil.messages.data.Drafts
+import com.veil.messages.data.Folders
 import com.veil.messages.data.MessageStore
 import com.veil.messages.data.Pins
 import com.veil.messages.data.SecureStore
@@ -54,6 +57,7 @@ import com.veil.messages.util.ComposeIntent
 import com.veil.messages.util.Contacts
 import com.veil.messages.util.DefaultSms
 import com.veil.messages.util.Notifications
+import com.veil.messages.util.SystemBlocklist
 import com.veil.messages.ui.ChatScreen
 import com.veil.messages.ui.ContactsScreen
 import com.veil.messages.ui.ConversationListScreen
@@ -62,6 +66,7 @@ import com.veil.messages.ui.NewMessageDraft
 import com.veil.messages.ui.NewMessageScreen
 import com.veil.messages.ui.NoKeyboardLearning
 import com.veil.messages.ui.PermissionScreen
+import com.veil.messages.ui.SpamScreen
 import com.veil.messages.ui.RestoreConfirmDialog
 import com.veil.messages.ui.RestorePassphraseDialog
 import com.veil.messages.ui.SettingsScreen
@@ -101,6 +106,7 @@ private sealed interface Screen {
     }
     data object Settings : Screen
     data object Contacts : Screen
+    data object Spam : Screen
 }
 
 class MainActivity : FragmentActivity() {
@@ -175,6 +181,13 @@ private fun AppRoot(
 ) {
     val locked by LockState.locked.collectAsState()
     val conversations by MessageStore.conversations.collectAsState()
+    // Spam is worked out from the threads and both blocklists rather than stored (see
+    // Folders). The phone's own list is only readable while Echo holds the SMS role.
+    val echoBlocked by Blocklist.blocked.collectAsState()
+    val phoneBlocked by SystemBlocklist.keys.collectAsState()
+    val folders = remember(conversations, echoBlocked, phoneBlocked) {
+        Folders.of(conversations, echoBlocked + phoneBlocked)
+    }
 
     val scope = rememberCoroutineScope()
 
@@ -186,6 +199,22 @@ private fun AppRoot(
     fun pop() { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
     /** Swaps the current screen for [s] — the one we came from stays the back target. */
     fun replaceTop(s: Screen) { backStack[backStack.lastIndex] = s }
+
+    fun deleteThread(id: String) {
+        // Read the address before the thread goes — it is what the shade is keyed on — and
+        // take the notification down after, so the summary is counted against a store that
+        // no longer holds the thread.
+        val address = conversations.firstOrNull { it.id == id }?.title
+        MessageStore.deleteConversation(id)
+        Drafts.clear(id)
+        address?.let { Notifications.clearThread(activity, it) }
+    }
+
+    // A notification still standing for a number just blocked would go on announcing it.
+    fun block(address: String) {
+        Blocklist.block(address)
+        Notifications.clearThread(activity, address)
+    }
 
     var rekeying by remember { mutableStateOf(false) }
 
@@ -418,7 +447,7 @@ private fun AppRoot(
     Crossfade(targetState = screen, animationSpec = tween(280), label = "screen") { s ->
         when (s) {
             is Screen.Inbox -> ConversationListScreen(
-                conversations = conversations,
+                conversations = folders.inbox,
                 onOpen = { push(Screen.Chat(it)) },
                 onCompose = { push(Screen.NewMessage()) },
                 onContacts = { push(Screen.Contacts) },
@@ -426,22 +455,17 @@ private fun AppRoot(
                 // Every one of these moves the unread set, and the shade is a view onto it:
                 // a notification left standing after the inbox has been told the thread is
                 // read would go on offering messages that have been read.
-                onDelete = { id ->
-                    // Read the address before the thread goes — it is what the shade is
-                    // keyed on — and take the notification down after, so the summary is
-                    // counted against a store that no longer holds the thread.
-                    val address = conversations.firstOrNull { it.id == id }?.title
-                    MessageStore.deleteConversation(id)
-                    Drafts.clear(id)
-                    address?.let { Notifications.clearThread(activity, it) }
-                },
+                onDelete = { deleteThread(it) },
                 onMarkRead = { id ->
                     MessageStore.markRead(id)
                     conversations.firstOrNull { it.id == id }
                         ?.let { Notifications.clearThread(activity, it.title) }
                 },
                 onMarkUnread = { MessageStore.markUnread(it); Notifications.refreshSummary(activity) },
-                onTogglePin = { Pins.toggle(it) }
+                onTogglePin = { Pins.toggle(it) },
+                spam = folders.spam,
+                onOpenSpam = { push(Screen.Spam) },
+                onBlock = { block(it) }
             )
             is Screen.Chat -> {
                 val convo = conversations.firstOrNull { it.id == s.id }
@@ -487,7 +511,10 @@ private fun AppRoot(
                         MessageStore.deleteMessage(s.id, messageId)
                         if (MessageStore.conversation(s.id) == null) pop()
                     },
-                    onResend = { SmsSender.resend(activity, it) }
+                    onResend = { SmsSender.resend(activity, it) },
+                    blockedBy = convo?.let { BlockedBy.of(it.title, echoBlocked, phoneBlocked) },
+                    onBlock = { convo?.let { block(it.title) } },
+                    onUnblock = { convo?.let { Blocklist.unblock(it.title) } }
                 )
             }
             is Screen.NewMessage -> NewMessageScreen(
@@ -502,6 +529,14 @@ private fun AppRoot(
                         replaceTop(Screen.Chat(MessageStore.conversationId(Channel.SMS, addresses.first())))
                     else pop()
                 }
+            )
+            is Screen.Spam -> SpamScreen(
+                conversations = folders.spam,
+                blockedBy = { BlockedBy.of(it, echoBlocked, phoneBlocked) },
+                onOpen = { push(Screen.Chat(it)) },
+                onBack = { pop() },
+                onUnblock = { Blocklist.unblock(it) },
+                onDelete = { deleteThread(it) }
             )
             is Screen.Contacts -> ContactsScreen(
                 onBack = { pop() },

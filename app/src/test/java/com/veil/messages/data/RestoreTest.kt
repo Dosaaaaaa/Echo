@@ -225,11 +225,16 @@ class RestoreTest {
             "Restored 2 messages, 1 pinned thread and 3 quick replies.",
             Restore.Result(messagesAdded = 2, pinsAdded = 1, quickRepliesAdded = 3).summary
         )
+        assertEquals(
+            "Restored 1 pinned thread and 2 blocked numbers.",
+            Restore.Result(pinsAdded = 1, blockedAdded = 2).summary
+        )
     }
 
     @Test
     fun `a restore that adds nothing says so plainly`() {
         assertTrue(Restore.Result(messagesSkipped = 40).addedNothing)
+        assertFalse("a block restored is something added", Restore.Result(blockedAdded = 1).addedNothing)
         assertEquals(
             "Everything in that backup was already here — nothing changed.",
             Restore.Result(messagesSkipped = 40).summary

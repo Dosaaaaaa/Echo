@@ -16,6 +16,7 @@ package com.veil.messages.data
  * | Messages | Added unless the same body, timestamp and direction is already in that thread. |
  * | Contacts | Added unless the number already matches a saved contact. |
  * | Pins | Set union. [Pins.toggle] would be wrong — a thread pinned in both places would come back *un*pinned. |
+ * | Blocklist | Set union, like pins. A number unblocked here since the backup is blocked again. |
  * | Quick replies | Union, order preserved, this phone's first. |
  * | Drafts | Only for threads with nothing half-typed. A draft on the phone is newer than one in a file. |
  *
@@ -31,13 +32,14 @@ object Restore {
         val messagesSkipped: Int = 0,
         val contactsAdded: Int = 0,
         val pinsAdded: Int = 0,
+        val blockedAdded: Int = 0,
         val quickRepliesAdded: Int = 0,
         val draftsAdded: Int = 0
     ) {
         /** True when the backup held nothing this phone didn't already have. */
         val addedNothing: Boolean
             get() = messagesAdded == 0 && contactsAdded == 0 && pinsAdded == 0 &&
-                quickRepliesAdded == 0 && draftsAdded == 0
+                blockedAdded == 0 && quickRepliesAdded == 0 && draftsAdded == 0
 
         /** One line for the user, naming only what actually changed. */
         val summary: String
@@ -52,6 +54,7 @@ object Restore {
                     if (messagesAdded > 0) add(plural(messagesAdded, "message"))
                     if (contactsAdded > 0) add(plural(contactsAdded, "contact"))
                     if (pinsAdded > 0) add(plural(pinsAdded, "pinned thread"))
+                    if (blockedAdded > 0) add(plural(blockedAdded, "blocked number"))
                     if (quickRepliesAdded > 0) add(plural(quickRepliesAdded, "quick reply", "quick replies"))
                     if (draftsAdded > 0) add(plural(draftsAdded, "draft"))
                 }
@@ -74,6 +77,7 @@ object Restore {
 
         val contactsAdded = ContactStore.importMany(payload.contacts.map { it.name to it.number })
         val pinsAdded = Pins.merge(payload.pinned)
+        val blockedAdded = Blocklist.merge(payload.blocked)
 
         val currentReplies = QuickReplies.current()
         val mergedReplies = mergeQuickReplies(currentReplies, payload.quickReplies)
@@ -88,6 +92,7 @@ object Restore {
             messagesSkipped = items.size - messagesAdded,
             contactsAdded = contactsAdded,
             pinsAdded = pinsAdded,
+            blockedAdded = blockedAdded,
             quickRepliesAdded = repliesAdded,
             draftsAdded = newDrafts.size
         )

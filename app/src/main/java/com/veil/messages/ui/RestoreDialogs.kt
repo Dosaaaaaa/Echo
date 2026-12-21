@@ -28,8 +28,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.veil.messages.R
 import com.veil.messages.data.BackupPayload
 import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.SecondaryText
@@ -141,6 +143,9 @@ fun RestoreConfirmDialog(
                 }
                 if (payload.drafts.isNotEmpty()) {
                     DetailLine("Drafts", payload.drafts.size.toString())
+                }
+                if (payload.blocked.isNotEmpty()) {
+                    DetailLine(stringResource(R.string.restore_detail_blocked), payload.blocked.size.toString())
                 }
                 DetailLine("Written by", "Echo ${payload.appVersion}")
 

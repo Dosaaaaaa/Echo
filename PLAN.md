@@ -1183,16 +1183,69 @@ still open.
 
 # Phase 4 — Control over the inbox
 
-## S09 · Blocking and spam · `M`
+## S09 · Blocking and spam · `M` — **code complete, on-device verification outstanding**
 
 Ledger §III.
 
-- [ ] Local blocklist keyed on `PhoneNumbers.key` — the same identity `Pins` uses.
-- [ ] Blocked messages go to a **Spam folder**, not to `/dev/null`. Nothing is lost
+- [x] Local blocklist keyed on `PhoneNumbers.key` — the same identity `Pins` uses.
+      → `data/Blocklist.kt`, shaped like `Pins` and stored beside it as `blocked_v1`. It rides
+      in backups as `blocked` (a defaulted field, so every older backup still reads), and a
+      restore unions it the way it does pins.
+- [x] Blocked messages go to a **Spam folder**, not to `/dev/null`. Nothing is lost
       silently; that is the whole thesis of §I.
-- [ ] Read the system list through `BlockedNumberContract` — available to the default
+      → A blocked number's texts are received and stored as before; only the notification is
+      skipped. Spam is worked out, not stored: `Folders.of` splits the threads by the
+      blocklists each time the inbox draws, so blocking moves no message and unblocking puts a
+      thread back exactly as it was. It opens from a row at the foot of the inbox.
+- [x] Read the system list through `BlockedNumberContract` — available to the default
       SMS app with no extra permission, so the phone keeps one blocklist.
-- [ ] Block from the inbox long-press sheet and from a thread.
+      → `util/SystemBlocklist.kt`, read off the main thread whenever Echo comes forward and held
+      in memory only. Threads from those numbers sit in Spam with a note that the block lives in
+      the phone's settings. **Read, never written** — see below.
+- [x] Block from the inbox long-press sheet and from a thread.
+      → Unblock from the thread's menu, from the note under its header, and from the long-press
+      sheet in Spam.
+
+**Touches:** new `data/Blocklist.kt`, `data/Folders.kt`, `util/SystemBlocklist.kt`,
+`ui/SpamScreen.kt`, `test/.../BlocklistTest.kt`; `VeilApp.kt`, `MainActivity.kt`,
+`sms/SmsReceiver.kt`, `sms/MmsReceiver.kt`, `data/Backup.kt`, `data/Restore.kt`,
+`ui/ConversationListScreen.kt`, `ui/ChatScreen.kt`, `ui/RestoreDialogs.kt`, `strings.xml`, the
+debug build's fake incoming texts.
+
+### Decisions taken
+
+- **Echo never writes the phone's list.** The platform drops a text from a number on it before
+  any app is handed one — the radio side checks `BlockedNumberContract` ahead of delivery. An
+  Echo block written there would turn "goes to Spam" into "never seen", the one outcome §I
+  rules out, and would block calls as a side effect. So "the phone keeps one blocklist" means
+  Echo honours the phone's, and Echo's own blocks stay Echo's.
+- **Spam is a view, not a place.** No message or thread carries a spam flag, so blocking changes
+  nothing on disk but one key, there is no migration, and nothing can drift out of step with
+  the list it should follow. A local note is never spam: it has no sender.
+- **The receiver checks only Echo's list.** Texts from the phone's list never arrive.
+- **Picture messages from an Echo-blocked number are still announced.** Nothing of an MMS is
+  stored until S14, so a skipped notice would be a message that never happened. Parked for S14.
+- **Built on `feat/glass-groundwork`**, not `main`: the two change the same lines of the inbox
+  and the thread, and both wait on the same phone. Merge that one first.
+
+### Still to verify on the phone
+
+On the debug install, seeded:
+
+- Block a seeded thread from the inbox sheet: it leaves the inbox, the Spam row appears at the
+  foot with its count, and the thread opens from Spam with the note under its header.
+- Settings ▸ Developer ▸ *Fake incoming text* from that sender: it is filed into Spam, counted
+  unread on the Spam row, and posts no notification. Then the same from a sender not blocked.
+- Unblock from the note, from the thread's menu and from Spam's sheet: the thread returns with
+  its messages and read state untouched. Delete a thread from Spam.
+- Export with a block in place, and check the restore confirmation lists *Blocked numbers*.
+
+Only the real install can show these. The debug build can never hold the SMS role, so it can
+neither read the phone's list nor be handed a real text:
+
+- A real text from an Echo-blocked number lands in Spam, silently.
+- A number blocked in the Phone app moves its old thread to Spam, labelled as blocked in the
+  phone's settings, with no Unblock offered.
 
 ## S10 · Delete stops being a cliff · `M`
 
@@ -1726,6 +1779,11 @@ session above, or delete it.
     `androidx.biometric` brought `USE_FINGERPRINT` in last time.
 
   _(found in the December 2026 audit)_
+
+- **Picture messages from a blocked number are still announced.** S09 files a blocked number's
+  texts into Spam without a notification, but `MmsReceiver` stores nothing yet, so skipping its
+  notice would lose the message outright. Once S14 stores picture messages, file a blocked
+  sender's into Spam the same way and drop the notice. _(found in S09)_
 
 - **The real install will take three migrations in one update.** On 19 December 2026 it was
   still `1.12-echo` as installed on 16 August at 00:02 — three minutes before `4688835` was

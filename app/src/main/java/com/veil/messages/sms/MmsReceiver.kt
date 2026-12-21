@@ -28,6 +28,9 @@ class MmsReceiver : BroadcastReceiver() {
         // notice, just an anonymous one. Losing the name is a much smaller failure than losing
         // the message.
         val sender = address?.let { Contacts.nameFor(context, it) }
+        // Announced even from a number blocked in Echo. A blocked text is kept quietly in Spam,
+        // but nothing here is kept at all, so a notice skipped would be a message that never
+        // happened. S14 stores picture messages, and can file these with the rest.
         Notifications.notifyMms(context, address, sender)
     }
 }

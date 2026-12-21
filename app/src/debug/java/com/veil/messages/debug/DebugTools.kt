@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import com.veil.messages.data.ArchiveKey
+import com.veil.messages.data.Blocklist
 import com.veil.messages.data.Channel
 import com.veil.messages.data.ContactStore
 import com.veil.messages.data.Conversation
@@ -246,7 +247,10 @@ object DebugTools {
         val (address, body) = script[fakeIndex++ % script.size]
         // A fresh timestamp every time, so the store's duplicate check never swallows a repeat.
         MessageStore.addIncoming(Channel.SMS, address, body, System.currentTimeMillis())
-        Notifications.notifyMessage(context, address, Contacts.nameFor(context, address), body)
+        // As SmsReceiver does: a blocked number's text is filed into Spam, and not announced.
+        if (!Blocklist.isBlocked(address)) {
+            Notifications.notifyMessage(context, address, Contacts.nameFor(context, address), body)
+        }
         return "Text from " + address + ": " + body.take(28)
     }
 
@@ -278,7 +282,9 @@ object DebugTools {
         script.forEachIndexed { i, (address, body) ->
             handler.postDelayed({
                 MessageStore.addIncoming(Channel.SMS, address, body, System.currentTimeMillis())
-                Notifications.notifyMessage(context, address, Contacts.nameFor(context, address), body)
+                if (!Blocklist.isBlocked(address)) {
+                    Notifications.notifyMessage(context, address, Contacts.nameFor(context, address), body)
+                }
             }, (i + 1) * 1_500L)
         }
         return "Locked. Four texts arriving over the next six seconds"

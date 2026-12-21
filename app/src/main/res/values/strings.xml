@@ -70,4 +70,38 @@
     <string name="mms_unsupported">Echo can\'t open picture messages yet, so this one hasn\'t been downloaded.</string>
 
     <string name="settings_title">Settings</string>
+
+    <string name="action_cancel">Cancel</string>
+
+    <!-- Deleting a whole thread, from the inbox or from Spam. 1: who the chat is with. -->
+    <string name="delete_conversation">Delete conversation</string>
+    <string name="delete_conversation_title">Delete conversation?</string>
+    <string name="delete_conversation_body">This permanently deletes your chat with %1$s and all of its messages from this device. This can\'t be undone.</string>
+    <string name="delete_action">Delete</string>
+
+    <!-- Blocking. A block files a number's texts in Spam without a notification; it never
+         deletes anything, and the copy should never suggest it does. -->
+    <string name="block_action">Block</string>
+    <string name="unblock_action">Unblock</string>
+    <!-- 1: the name or number being blocked. -->
+    <string name="block_confirm_title">Block %1$s?</string>
+    <string name="block_confirm_body">Their texts will go to Spam, without a notification. Nothing is deleted, and you can unblock them whenever you like.</string>
+    <string name="blocked_by_echo">You blocked this number. Their texts go to Spam, without a notification.</string>
+    <string name="blocked_by_phone">Blocked in your phone\'s settings, so new texts from this number never reach Echo. Unblock it there to hear from them again.</string>
+    <string name="blocked_by_phone_short">Blocked in your phone\'s settings</string>
+
+    <!-- The Spam folder: threads whose sender is blocked. -->
+    <string name="spam_title">Spam</string>
+    <string name="spam_subtitle">Texts from numbers you\'ve blocked</string>
+    <plurals name="spam_entry_threads">
+        <item quantity="one">%d conversation</item>
+        <item quantity="other">%d conversations</item>
+    </plurals>
+    <!-- 1: spam_entry_threads. 2: how many of their messages are unread. -->
+    <string name="spam_entry_with_unread">%1$s · %2$d unread</string>
+    <string name="spam_empty_title">Nothing in Spam</string>
+    <string name="spam_empty_body">Texts from numbers you block are kept here, without a notification.</string>
+
+    <!-- A line in the restore confirmation: how many numbers the backup has blocked. -->
+    <string name="restore_detail_blocked">Blocked numbers</string>
 </resources>
