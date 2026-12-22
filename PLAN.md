@@ -1017,6 +1017,23 @@ unmarked is still open.
   → The first entry, which also re-wraps the key, held the main thread for 2,025 ms on the edge
   50 fusion (`InputDispatcher` reports it). An ordinary entry not timed yet.
 
+**Seen on 22 December 2026, on an Android 15 emulator, not the phone.** Everything on this list
+that was still open, on the seeded debug build:
+
+- After a force-stop, only the passcode screen until the passcode is entered.
+- Four texts while locked: four `.spl` files, the archive's records untouched, one notification
+  per sender holding all of theirs (so `standingLines` does work), and after the unlock all four
+  filed unread with the spool empty.
+- Five wrong passcodes start the cooldown and a force-stop does not clear it.
+- Changing the passcode, and *Take the passcode off the archive* and back, left every record
+  byte-identical.
+- **A new fingerprint did not withdraw the button.** It stayed, did nothing when pressed, and a
+  passcode unlock did not repair it: `isArmed` looked for the key's name, which outlives the key.
+  The new finger could open nothing meanwhile. Fixed with `BiometricKey.stillWorks`, and seen
+  working.
+
+Still for the phone: how long an ordinary passcode entry takes on real hardware.
+
 ## S08 · Crypto library and build hardening · `M` — **code complete, on-device verification outstanding**
 
 Ledger §II.
@@ -1177,6 +1194,21 @@ still open.
   → The first launch after upgrading, migration included: 1.3 s to the first frame
   (`Displayed +1s317ms`). An ordinary cold launch not timed yet.
 
+**Seen on 22 December 2026, on an Android 15 emulator, not the phone:**
+
+- Contacts, a pin and drafts survive *Put the old preferences back* and the migration after it.
+  A draft survives a force-stop once typing has paused for the 400 ms it is saved on.
+- The failure path: with a file sitting where the new store's directory goes, Echo opened on the
+  old store with everything there. With the file gone, the next launch finished the migration,
+  including a draft written in between.
+- The minified release build installed over `1.12-echo` and opened with the old passcode. A text
+  went out and read *Sent*, then *Delivered*; texts arrived through the emulated radio.
+- Its backup opens on the laptop and restores into debug, and debug's restores into it: 8 461
+  messages in 148 threads, identical down to states and read flags.
+- Cold launches of the debug build took 2.0 to 3.1 s there, which says little about the phone.
+
+Still for the phone: the same update on the real install, and an ordinary cold launch timed.
+
 > **Ship `v1.14-echo` here.**
 
 ---
@@ -1246,6 +1278,12 @@ neither read the phone's list nor be handed a real text:
 - A real text from an Echo-blocked number lands in Spam, silently.
 - A number blocked in the Phone app moves its old thread to Spam, labelled as blocked in the
   phone's settings, with no Unblock offered.
+
+**Seen on 22 December 2026, on an Android 15 emulator, not the phone.** Both lists above, the
+second on a release build holding the SMS role there. All as written, but for one bug: a blocked
+number's texts were silent on arrival and then counted in the group summary at the next unlock,
+"3 new messages" over an inbox that was all caught up. `Notifications.unreadInInbox` counts what
+the inbox shows, and the same steps are quiet now.
 
 ## S10 · Delete stops being a cliff · `M`
 
@@ -1796,3 +1834,11 @@ session above, or delete it.
   `com.veil.messages` itself, because the `.debug` suffix only arrived in `a813901` on
   29 August. Put the suffix on before building it, or the rehearsal lands on the real Echo.
   _(found while verifying S07 and S08 on the phone)_
+  → **Rehearsed on 22 December 2026, on an Android 15 emulator.** 1.12 rebuilt from `4688835`
+  with only its 2 000-message import limit lifted, 8 375 fabricated texts, a contact, a pin, a
+  draft and four live texts, then the current release build installed over it. The first launch
+  took 2.0 s and the passcode opened the inbox in under 3. A backup from it, decrypted on the
+  laptop, held all 8 375 with nothing missing, changed or doubled. It also survived being killed
+  at eleven points in the first launch, and at each of the first six file operations of the key
+  re-wrap. 1.12 cannot export, so the real update still goes in without a backup behind it: make
+  one the moment it opens, and keep it off the phone.
