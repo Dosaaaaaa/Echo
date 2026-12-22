@@ -1,8 +1,11 @@
 package com.veil.messages.util
 
 import com.veil.messages.data.Channel
+import com.veil.messages.data.Conversation
 import com.veil.messages.data.Message
+import com.veil.messages.data.MessageStore
 import com.veil.messages.data.MsgStatus
+import com.veil.messages.data.PhoneNumbers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -144,5 +147,35 @@ class NotificationsTest {
     fun `a thread with no code offers no button`() {
         assertNull(Notifications.codeFor(listOf("are you free later?", "or tomorrow?")))
         assertNull(Notifications.codeFor(emptyList()))
+    }
+
+    // --- What the summary counts -------------------------------------------------------
+
+    private fun thread(title: String, vararg messages: Message) = Conversation(
+        MessageStore.conversationId(Channel.SMS, title), title, Channel.SMS, messages.toMutableList()
+    )
+
+    @Test
+    fun `a blocked number's unread texts are not in the summary`() {
+        // They are stored unread and wait in Spam. Counted here, the next unlock put up
+        // "3 new messages" about a number whose block is a promise of no notification.
+        val threads = listOf(
+            thread("+14155550133", msg("one", 100), msg("two", 200), msg("three", 300)),
+            thread("+919900012345", msg("hello", 400))
+        )
+        val blocked = setOf(PhoneNumbers.key("+14155550133"))
+        assertEquals(1 to 1, Notifications.unreadInInbox(threads, blocked))
+        assertEquals("and they come back with the unblock", 4 to 2, Notifications.unreadInInbox(threads, emptySet()))
+    }
+
+    @Test
+    fun `nothing unread in the inbox leaves nothing to summarise, whatever waits in Spam`() {
+        // Zero threads is what takes the summary down. While Spam was counted it could never
+        // reach zero, so reading everything in the inbox left the notification standing.
+        val threads = listOf(
+            thread("+14155550133", msg("one", 100)),
+            thread("+919900012345", msg("hello", 400, read = true))
+        )
+        assertEquals(0 to 0, Notifications.unreadInInbox(threads, setOf(PhoneNumbers.key("+14155550133"))))
     }
 }

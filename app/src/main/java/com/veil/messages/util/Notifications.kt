@@ -16,7 +16,10 @@ import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.veil.messages.R
 import com.veil.messages.data.ArchiveKey
+import com.veil.messages.data.Blocklist
 import com.veil.messages.data.Channel
+import com.veil.messages.data.Conversation
+import com.veil.messages.data.Folders
 import com.veil.messages.data.Message
 import com.veil.messages.data.MessageStore
 import com.veil.messages.data.NO_SUBSCRIPTION
@@ -288,7 +291,7 @@ object Notifications {
      * says who it is from, and the summary is the line that stays visible when the group is
      * collapsed, so it is the wrong place to spell out who is texting.
      *
-     * It counts the store's unread messages, which is the same number the inbox badges show,
+     * It counts the inbox's unread messages, which is the same number the inbox badges show,
      * so the shade and the app never contradict each other. That also means it can outlive the
      * notifications under it — a reboot empties the shade but not the store — and when it does
      * it stands alone as a plain "you have unread messages", which is why it opens Echo when
@@ -311,8 +314,10 @@ object Notifications {
         // take every thread notification under it down with it, which is the rule this
         // function's comment calls load-bearing. The shade counts itself instead.
         val (messages, threadCount) = if (ArchiveKey.isOpen) {
-            val threads = MessageStore.conversations.value.filter { it.hasUnread }
-            threads.sumOf { it.unreadCount } to threads.size
+            unreadInInbox(
+                MessageStore.conversations.value,
+                blocked = Blocklist.blocked.value + SystemBlocklist.keys.value
+            )
         } else {
             standingCounts(context)
         }
@@ -343,6 +348,19 @@ object Notifications {
             .setOnlyAlertOnce(true)
             .build()
         runCatching { manager.notify(SUMMARY_ID, summary) }
+    }
+
+    /**
+     * How many unread messages the inbox is showing, and across how many conversations.
+     *
+     * The inbox, not the store. A blocked number's texts are stored unread like any other and
+     * wait in Spam, so counting the store put up a notification about a number whose block is a
+     * promise that it gets none: the next unlock said "3 new messages" over an inbox that was
+     * all caught up, and nothing in that inbox could clear it.
+     */
+    internal fun unreadInInbox(conversations: List<Conversation>, blocked: Set<String>): Pair<Int, Int> {
+        val threads = Folders.of(conversations, blocked).inbox.filter { it.hasUnread }
+        return threads.sumOf { it.unreadCount } to threads.size
     }
 
     /** Builds and posts one thread's notification from [lines], newest last. */

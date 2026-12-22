@@ -216,6 +216,13 @@ private fun AppRoot(
         Notifications.clearThread(activity, address)
     }
 
+    // The thread comes back to the inbox with whatever it holds unread, and the shade counts
+    // the inbox.
+    fun unblock(address: String) {
+        Blocklist.unblock(address)
+        Notifications.refreshSummary(activity)
+    }
+
     var rekeying by remember { mutableStateOf(false) }
 
     var smsGranted by remember { mutableStateOf(hasSmsPerms(activity)) }
@@ -356,8 +363,9 @@ private fun AppRoot(
     }
 
     // Texts that arrived while the phone was locked are filed on the way in, so the shade's
-    // summary is counting a store that only just gained them.
-    LaunchedEffect(locked) { if (!locked) Notifications.refreshSummary(activity) }
+    // summary is counting a store that only just gained them. The phone's blocklist is read off
+    // the main thread and can land after the unlock, taking a thread out of that count.
+    LaunchedEffect(locked, phoneBlocked) { if (!locked) Notifications.refreshSummary(activity) }
 
     // --- The locker gates everything ---
     if (locked || rekeying) {
@@ -514,7 +522,7 @@ private fun AppRoot(
                     onResend = { SmsSender.resend(activity, it) },
                     blockedBy = convo?.let { BlockedBy.of(it.title, echoBlocked, phoneBlocked) },
                     onBlock = { convo?.let { block(it.title) } },
-                    onUnblock = { convo?.let { Blocklist.unblock(it.title) } }
+                    onUnblock = { convo?.let { unblock(it.title) } }
                 )
             }
             is Screen.NewMessage -> NewMessageScreen(
@@ -535,7 +543,7 @@ private fun AppRoot(
                 blockedBy = { BlockedBy.of(it, echoBlocked, phoneBlocked) },
                 onOpen = { push(Screen.Chat(it)) },
                 onBack = { pop() },
-                onUnblock = { Blocklist.unblock(it) },
+                onUnblock = { unblock(it) },
                 onDelete = { deleteThread(it) }
             )
             is Screen.Contacts -> ContactsScreen(
