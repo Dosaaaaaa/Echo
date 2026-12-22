@@ -12,6 +12,7 @@ import com.veil.messages.data.MessageStore
 import com.veil.messages.data.Pins
 import com.veil.messages.data.QuickReplies
 import com.veil.messages.data.SecureStore
+import com.veil.messages.data.Trash
 import com.veil.messages.lock.LockState
 import com.veil.messages.util.Clip
 import com.veil.messages.util.Notifications
@@ -25,6 +26,7 @@ class VeilApp : Application() {
         super.onCreate()
         SecureStore.init(this)
         MessageStore.load()
+        Trash.load()
         QuickReplies.refresh()
         ContactStore.refresh()
         Pins.refresh()

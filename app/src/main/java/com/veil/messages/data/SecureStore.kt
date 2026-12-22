@@ -41,6 +41,7 @@ object SecureStore {
     private const val FILE = "veil_secure_store"
     private const val ARCHIVE_DIR = "archive"
     private const val SPOOL_DIR = "spool"
+    private const val TRASH_DIR = "trash"
     private const val PREFS_DIR = "prefs"
 
     private lateinit var prefs: Prefs
@@ -52,6 +53,10 @@ object SecureStore {
      * goes then.
      */
     lateinit var records: RecordStore
+        private set
+
+    /** What was deleted from [records] lately, under the same key. See [Trash]. */
+    lateinit var trash: RecordStore
         private set
 
     /** Arrivals and shade actions from while the archive was locked, waiting for an unlock. */
@@ -69,10 +74,11 @@ object SecureStore {
         if (::prefs.isInitialized) return
         val app = context.applicationContext
         prefs = openPrefs(app)
-        // Both under no_backup rather than files: cloud backup and device transfer are already
+        // All under no_backup rather than files: cloud backup and device transfer are already
         // switched off in the manifest and in data_extraction_rules.xml, and this is a third
         // place saying the same thing about the directories it matters most for.
         records = RecordStore(File(app.noBackupFilesDir, ARCHIVE_DIR), ArchiveKey::keys)
+        trash = RecordStore(File(app.noBackupFilesDir, TRASH_DIR), ArchiveKey::keys)
         spool = Spool(File(app.noBackupFilesDir, SPOOL_DIR))
         // An install with no passcode in front of the archive is one that has none yet, or one
         // from before S07: it opens here exactly as it always did. Setting a passcode is what

@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -56,6 +57,7 @@ import com.veil.messages.data.Conversation
 import com.veil.messages.data.Message
 import com.veil.messages.data.MsgStatus
 import com.veil.messages.data.QuickReplies
+import com.veil.messages.data.Trash
 import com.veil.messages.ui.theme.AccentGradient
 import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.Divider
@@ -82,19 +84,19 @@ fun ChatScreen(
     onBack: () -> Unit,
     onSend: (String) -> Unit,
     onDeleteConversation: () -> Unit,
-    onDeleteMessage: (String) -> Unit,
+    onDeleteMessages: (Set<String>) -> Unit,
     onResend: (Message) -> Unit = {},
     blockedBy: BlockedBy? = null,
     onBlock: () -> Unit = {},
     onUnblock: () -> Unit = {},
     initialDraft: String = "",
-    onDraftChange: (String) -> Unit = {}
+    onDraftChange: (String) -> Unit = {},
+    snackbar: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val messages = conversation?.messages?.sortedBy { it.timestamp } ?: emptyList()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val snackbar = remember { SnackbarHostState() }
 
     var draft by remember(conversation?.id) { mutableStateOf(initialDraft) }
     val title = conversation?.title?.let { rememberDisplayName(it) } ?: ""
@@ -251,7 +253,7 @@ fun ChatScreen(
                                         )
                                     }
                                     DropdownMenuItem(
-                                        text = { Text("Delete conversation", color = DangerRed) },
+                                        text = { Text(stringResource(R.string.delete_conversation), color = DangerRed) },
                                         leadingIcon = {
                                             Icon(Icons.Filled.Delete, null, tint = DangerRed)
                                         },
@@ -382,16 +384,10 @@ fun ChatScreen(
     }
 
     if (confirmDeleteChat) {
-        AlertDialog(
-            onDismissRequest = { confirmDeleteChat = false },
-            title = { Text("Delete conversation?") },
-            text = { Text("This permanently deletes this chat and all of its messages from this device. This can't be undone.") },
-            confirmButton = {
-                TextButton(onClick = { confirmDeleteChat = false; onDeleteConversation() }) {
-                    Text("Delete", color = DangerRed)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmDeleteChat = false }) { Text("Cancel") } }
+        DeleteConversationDialog(
+            name = title,
+            onConfirm = { confirmDeleteChat = false; onDeleteConversation() },
+            onDismiss = { confirmDeleteChat = false }
         )
     }
 
@@ -435,7 +431,7 @@ fun ChatScreen(
                         actionsFor = null
                     }
                     HorizontalDivider(color = Divider)
-                    SheetItem("Delete message", DangerRed) {
+                    SheetItem(stringResource(R.string.delete_message), DangerRed) {
                         pendingDelete = setOf(msg.id)
                         actionsFor = null
                     }
@@ -449,23 +445,20 @@ fun ChatScreen(
     pendingDelete?.let { ids ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            title = { Text(if (ids.size == 1) "Delete message?" else "Delete ${ids.size} messages?") },
-            text = {
-                Text(
-                    if (ids.size == 1) "This permanently removes this message from this device."
-                    else "This permanently removes these ${ids.size} messages from this device."
-                )
-            },
+            title = { Text(pluralStringResource(R.plurals.delete_messages_title, ids.size, ids.size)) },
+            text = { Text(pluralStringResource(R.plurals.delete_messages_body, ids.size, Trash.KEEP_DAYS)) },
             confirmButton = {
                 TextButton(onClick = {
-                    ids.forEach(onDeleteMessage)
+                    onDeleteMessages(ids)
                     pendingDelete = null
                     selection = emptySet()
                 }) {
-                    Text("Delete", color = DangerRed)
+                    Text(stringResource(R.string.delete_action), color = DangerRed)
                 }
             },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.action_cancel)) }
+            }
         )
     }
 }

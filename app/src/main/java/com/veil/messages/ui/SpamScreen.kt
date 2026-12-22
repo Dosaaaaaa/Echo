@@ -20,6 +20,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,7 +51,7 @@ import com.veil.messages.ui.theme.iMessageBlue
  * Threads whose sender is blocked, in Echo or in the phone's own settings.
  *
  * A block files texts here instead of throwing them away, so this is where to look for
- * anything a blocked number sent — read it, unblock the sender, or delete it for good. It is
+ * anything a blocked number sent — read it, unblock the sender, or delete it. It is
  * not a bin: nothing in it is ever emptied automatically.
  */
 @Composable
@@ -59,7 +61,8 @@ fun SpamScreen(
     onOpen: (String) -> Unit,
     onBack: () -> Unit,
     onUnblock: (address: String) -> Unit,
-    onDelete: (conversationId: String) -> Unit
+    onDelete: (conversationId: String) -> Unit,
+    snackbar: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     var actionsFor by remember { mutableStateOf<Conversation?>(null) }
     var pendingDelete by remember { mutableStateOf<Conversation?>(null) }
@@ -67,6 +70,7 @@ fun SpamScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             AppHeader(
                 title = stringResource(R.string.spam_title),

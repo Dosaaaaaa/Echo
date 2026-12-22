@@ -1289,8 +1289,18 @@ the inbox shows, and the same steps are quiet now.
 
 Ledger §I and §II.
 
-- [ ] **Undo snackbar**, ~10s, on every delete.
-- [ ] **Recently deleted** bucket, self-emptying after 30 days.
+- [x] **Undo snackbar**, ~10s, on every delete.
+      → One snackbar shared by the inbox, a thread and Spam, since deleting a thread from inside
+      leaves the screen that would have offered it. It goes when Echo locks.
+- [x] **Recently deleted** bucket, self-emptying after 30 days.
+      → `data/Trash.kt`, a second `RecordStore` in `no_backup/trash` under the archive's key, one
+      record per deletion. Copied there before the archive lets go, and back into the archive
+      before the copy goes, so being killed between the two costs a duplicate that an undo folds
+      together. It opens from a row at the foot of the inbox. Kept out of backups on purpose. It
+      empties on the first unlock after the thirty days: a locked Echo cannot read the dates.
+      → Seen on an Android 15 emulator on 22 December 2026: undo from inside a thread with its
+      draft, undo of three messages picked out of one, putting back after a restart, kept on day 29 and gone on day 30, and *Empty*. Not
+      seen on the phone.
 - [ ] **Retention policy** — auto-delete after 30 days / a year / never, global and
       per-thread, pinned threads exempt. The most effective privacy control is not
       holding the data.
@@ -1563,6 +1573,11 @@ session above, or delete it.
   walk over every conversation record, and a spool drain. All of it correct, none of it on a
   background thread, and it is the slowest interaction in the app. Wants a busy state on the
   passcode screen rather than a faster derivation. _(found in S07)_
+  → **Seen to matter on 22 December 2026.** With 8 461 messages in it, the debug build drew
+  "Echo isn't responding" on the first unlock after a boot, on an emulator held to two cores; the
+  trace was in `MessageStore.readAll`. Settled, the same unlock took 3 s. The real archive is
+  that size, on a faster phone and a minified build, so it may never show there, but this should
+  come before anything else is added to an unlock.
 
 - **Vault is still entirely on `androidx.security`, and is not minified either.**
   `vault/src/main/java/com/veil/vault/data/SecureStore.kt` is the shape Echo's was before S08 —

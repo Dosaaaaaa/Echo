@@ -26,6 +26,9 @@ import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -46,6 +49,7 @@ import com.veil.messages.data.Folders
 import com.veil.messages.data.MessageStore
 import com.veil.messages.data.Pins
 import com.veil.messages.data.SecureStore
+import com.veil.messages.data.Trash
 import com.veil.messages.data.keepsDraft
 import com.veil.messages.debug.DebugTools
 import com.veil.messages.lock.BiometricKey
@@ -66,6 +70,7 @@ import com.veil.messages.ui.NewMessageDraft
 import com.veil.messages.ui.NewMessageScreen
 import com.veil.messages.ui.NoKeyboardLearning
 import com.veil.messages.ui.PermissionScreen
+import com.veil.messages.ui.RecentlyDeletedScreen
 import com.veil.messages.ui.SpamScreen
 import com.veil.messages.ui.RestoreConfirmDialog
 import com.veil.messages.ui.RestorePassphraseDialog
@@ -107,6 +112,7 @@ private sealed interface Screen {
     data object Settings : Screen
     data object Contacts : Screen
     data object Spam : Screen
+    data object RecentlyDeleted : Screen
 }
 
 class MainActivity : FragmentActivity() {
@@ -181,6 +187,7 @@ private fun AppRoot(
 ) {
     val locked by LockState.locked.collectAsState()
     val conversations by MessageStore.conversations.collectAsState()
+    val recentlyDeleted by Trash.items.collectAsState()
     // Spam is worked out from the threads and both blocklists rather than stored (see
     // Folders). The phone's own list is only readable while Echo holds the SMS role.
     val echoBlocked by Blocklist.blocked.collectAsState()
@@ -200,14 +207,42 @@ private fun AppRoot(
     /** Swaps the current screen for [s] — the one we came from stays the back target. */
     fun replaceTop(s: Screen) { backStack[backStack.lastIndex] = s }
 
-    fun deleteThread(id: String) {
-        // Read the address before the thread goes — it is what the shade is keyed on — and
-        // take the notification down after, so the summary is counted against a store that
-        // no longer holds the thread.
-        val address = conversations.firstOrNull { it.id == id }?.title
-        MessageStore.deleteConversation(id)
-        Drafts.clear(id)
-        address?.let { Notifications.clearThread(activity, it) }
+    // One snackbar for the inbox, a thread and Spam, because deleting a thread from inside it
+    // leaves the screen that would have offered the undo.
+    val snackbar = remember { SnackbarHostState() }
+    // The offer goes when Echo locks. It would otherwise be waiting behind the passcode for
+    // whoever unlocks next, about something they may not have done.
+    LaunchedEffect(locked) { if (locked) snackbar.currentSnackbarData?.dismiss() }
+
+    fun restoreDeleted(id: String) {
+        if (Trash.restore(id)) Notifications.refreshSummary(activity)
+        else Toast.makeText(activity, R.string.restore_deleted_failed, Toast.LENGTH_LONG).show()
+    }
+
+    /** Deletes a thread, or [messageIds] out of it, and offers it back for ten seconds. */
+    fun delete(id: String, messageIds: Set<String>? = null) {
+        val deleted = Trash.delete(id, messageIds)
+        if (deleted == null) {
+            Toast.makeText(activity, R.string.delete_failed, Toast.LENGTH_LONG).show()
+            return
+        }
+        // After the delete, so the summary is counted against a store that no longer holds the
+        // thread. A thread that is staying keeps its draft and its notification.
+        if (MessageStore.conversation(id) == null) {
+            Drafts.clear(id)
+            Notifications.clearThread(activity, deleted.conversation.title)
+        }
+        val count = deleted.conversation.messages.size
+        val message = if (messageIds == null) activity.getString(R.string.deleted_conversation)
+        else activity.resources.getQuantityString(R.plurals.deleted_messages, count, count)
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            // Long is ten seconds. Missing it costs nothing: Recently deleted has the same button.
+            val answer = snackbar.showSnackbar(
+                message, activity.getString(R.string.action_undo), duration = SnackbarDuration.Long
+            )
+            if (answer == SnackbarResult.ActionPerformed) restoreDeleted(deleted.id)
+        }
     }
 
     // A notification still standing for a number just blocked would go on announcing it.
@@ -476,7 +511,7 @@ private fun AppRoot(
                 // Every one of these moves the unread set, and the shade is a view onto it:
                 // a notification left standing after the inbox has been told the thread is
                 // read would go on offering messages that have been read.
-                onDelete = { deleteThread(it) },
+                onDelete = { delete(it) },
                 onMarkRead = { id ->
                     MessageStore.markRead(id)
                     conversations.firstOrNull { it.id == id }
@@ -486,7 +521,10 @@ private fun AppRoot(
                 onTogglePin = { Pins.toggle(it) },
                 spam = folders.spam,
                 onOpenSpam = { push(Screen.Spam) },
-                onBlock = { block(it) }
+                onBlock = { block(it) },
+                deletedMessages = recentlyDeleted.sumOf { it.conversation.messages.size },
+                onOpenDeleted = { push(Screen.RecentlyDeleted) },
+                snackbar = snackbar
             )
             is Screen.Chat -> {
                 val convo = conversations.firstOrNull { it.id == s.id }
@@ -522,20 +560,20 @@ private fun AppRoot(
                         if (keepsDraft(ArchiveKey.isOpen, exists)) Drafts.set(s.id, text)
                         else Drafts.clear(s.id)
                     },
+                    // If that was everything in it, the thread is gone — back out of it.
                     onDeleteConversation = {
-                        MessageStore.deleteConversation(s.id)
-                        Drafts.clear(s.id)
-                        pop()
+                        delete(s.id)
+                        if (MessageStore.conversation(s.id) == null) pop()
                     },
-                    onDeleteMessage = { messageId ->
-                        // If this was the last message, the thread is gone — back out of it.
-                        MessageStore.deleteMessage(s.id, messageId)
+                    onDeleteMessages = { ids ->
+                        delete(s.id, ids)
                         if (MessageStore.conversation(s.id) == null) pop()
                     },
                     onResend = { SmsSender.resend(activity, it) },
                     blockedBy = convo?.let { BlockedBy.of(it.title, echoBlocked, phoneBlocked) },
                     onBlock = { convo?.let { block(it.title) } },
-                    onUnblock = { convo?.let { unblock(it.title) } }
+                    onUnblock = { convo?.let { unblock(it.title) } },
+                    snackbar = snackbar
                 )
             }
             is Screen.NewMessage -> NewMessageScreen(
@@ -557,7 +595,15 @@ private fun AppRoot(
                 onOpen = { push(Screen.Chat(it)) },
                 onBack = { pop() },
                 onUnblock = { unblock(it) },
-                onDelete = { deleteThread(it) }
+                onDelete = { delete(it) },
+                snackbar = snackbar
+            )
+            is Screen.RecentlyDeleted -> RecentlyDeletedScreen(
+                items = recentlyDeleted,
+                onRestore = { restoreDeleted(it) },
+                onDeleteNow = { Trash.discard(it) },
+                onEmpty = { Trash.empty() },
+                onBack = { pop() }
             )
             is Screen.Contacts -> ContactsScreen(
                 onBack = { pop() },

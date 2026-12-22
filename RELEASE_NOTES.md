@@ -16,6 +16,11 @@ vanish; in Echo they stop interrupting you and are kept, quietly, where you can 
   someone you blocked from the Phone app moves to Spam, and says so. Your phone stops their new
   texts before Echo ever sees them, so unblocking them happens there, not in Echo.
 
+- **Deleting can be taken back.** Delete a message or a whole conversation and Echo offers
+  **Undo** for ten seconds. After that it waits in **Recently deleted**, at the bottom of your
+  inbox, for 30 days, and you can put it back exactly as it was, down to a reply you had
+  half-typed. It is locked with your passcode like everything else.
+
 - **Your blocks are part of your backups.** Restoring one brings your blocked numbers back with
   everything else, so Spam does not spill into your inbox on a new phone.
 
@@ -26,6 +31,10 @@ vanish; in Echo they stop interrupting you and are kept, quietly, where you can 
   only reads it. It is never copied into Echo's storage.
 
 ### Worth being plain about
+
+- **Deleted no longer means gone at once.** If you need something gone now, open **Recently
+  deleted** and choose **Delete now** or **Empty**. What is waiting there is never written to a
+  backup, and it goes for good the first time you open Echo after its 30 days are up.
 
 - **Blocking in Echo does not add the number to your phone's own blocklist.** That list makes
   texts disappear before any app sees them, which is the opposite of keeping them. So a number

@@ -73,11 +73,61 @@
 
     <string name="action_cancel">Cancel</string>
 
-    <!-- Deleting a whole thread, from the inbox or from Spam. 1: who the chat is with. -->
+    <!-- Deleting. Everything deleted waits in Recently deleted first, so nothing here may say
+         it is permanent. -->
     <string name="delete_conversation">Delete conversation</string>
     <string name="delete_conversation_title">Delete conversation?</string>
-    <string name="delete_conversation_body">This permanently deletes your chat with %1$s and all of its messages from this device. This can\'t be undone.</string>
+    <!-- 1: who the chat is with. 2: trash_kept_for. -->
+    <string name="delete_conversation_body">Your chat with %1$s moves to Recently deleted. %2$s</string>
+    <plurals name="trash_kept_for">
+        <item quantity="one">You can put it back for %d day; after that it is gone for good.</item>
+        <item quantity="other">You can put it back for %d days; after that it is gone for good.</item>
+    </plurals>
     <string name="delete_action">Delete</string>
+    <string name="delete_message">Delete message</string>
+    <plurals name="delete_messages_title">
+        <item quantity="one">Delete message?</item>
+        <item quantity="other">Delete %d messages?</item>
+    </plurals>
+    <!-- 1: how many days they are kept. -->
+    <plurals name="delete_messages_body">
+        <item quantity="one">It moves to Recently deleted, where you can put it back for %1$d days.</item>
+        <item quantity="other">They move to Recently deleted, where you can put them back for %1$d days.</item>
+    </plurals>
+    <string name="deleted_conversation">Conversation deleted</string>
+    <plurals name="deleted_messages">
+        <item quantity="one">Message deleted</item>
+        <item quantity="other">%d messages deleted</item>
+    </plurals>
+    <string name="action_undo">Undo</string>
+    <!-- A copy is kept before anything is deleted, and this one could not be written. -->
+    <string name="delete_failed">Couldn\'t delete that. Your phone may be out of storage.</string>
+    <string name="restore_deleted_failed">Couldn\'t put that back. It is still in Recently deleted.</string>
+
+    <!-- Recently deleted. -->
+    <string name="trash_title">Recently deleted</string>
+    <plurals name="trash_subtitle">
+        <item quantity="one">Kept for %d day, then gone for good</item>
+        <item quantity="other">Kept for %d days, then gone for good</item>
+    </plurals>
+    <plurals name="message_count">
+        <item quantity="one">%d message</item>
+        <item quantity="other">%d messages</item>
+    </plurals>
+    <plurals name="trash_days_left">
+        <item quantity="one">%d day left</item>
+        <item quantity="other">%d days left</item>
+    </plurals>
+    <!-- 1: message_count. 2: trash_days_left. -->
+    <string name="trash_row_meta">%1$s · %2$s</string>
+    <string name="trash_restore">Put back</string>
+    <string name="trash_delete_now">Delete now</string>
+    <string name="trash_delete_now_title">Delete for good?</string>
+    <string name="trash_empty_action">Empty</string>
+    <string name="trash_empty_title">Empty Recently deleted?</string>
+    <string name="trash_for_good_body">Echo keeps no other copy, so this can\'t be undone.</string>
+    <string name="trash_nothing_title">Nothing here</string>
+    <string name="trash_nothing_body">Conversations and messages you delete wait here before they go for good.</string>
 
     <!-- Blocking. A block files a number's texts in Spam without a notification; it never
          deletes anything, and the copy should never suggest it does. -->

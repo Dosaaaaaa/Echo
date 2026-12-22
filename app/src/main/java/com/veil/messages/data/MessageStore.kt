@@ -140,6 +140,8 @@ object MessageStore {
      */
     fun onUnlocked(): Spool.Drained {
         load()
+        // Before the drain, so that a delivery report for a deleted message finds it.
+        Trash.load()
         val drained = SpoolKeys.opener()
             ?.let { opener -> SecureStore.spool.drain(opener, ::replay) }
             ?: Spool.Drained(0, 0)
@@ -162,6 +164,7 @@ object MessageStore {
             loaded = false
             _conversations.value = emptyList()
         }
+        Trash.onLocked()
     }
 
     /**
@@ -533,7 +536,10 @@ object MessageStore {
         return MergeResult(map.values.sortedByDescending { it.lastTimestamp }, added, touched)
     }
 
-    /** Permanently removes an entire conversation (and all its messages) from the encrypted store. */
+    /**
+     * Removes an entire conversation from the encrypted store, for good. The app deletes through
+     * [Trash.delete], which keeps a copy first; this is for the developer tools.
+     */
     fun deleteConversation(conversationId: String) {
         synchronized(lock) {
             val current = _conversations.value
@@ -546,24 +552,65 @@ object MessageStore {
     }
 
     /**
-     * Permanently removes a single message. If it was the last message in its thread,
-     * the now-empty conversation is removed too. Returns true if anything changed.
+     * Removes messages from a thread, and the thread with them if that was all it held. Only
+     * [Trash.delete] should be calling this: what it removes is gone unless a copy was kept.
      */
-    fun deleteMessage(conversationId: String, messageId: String): Boolean {
+    fun deleteMessages(conversationId: String, messageIds: Set<String>) {
         synchronized(lock) {
             val current = _conversations.value
-            val idx = current.indexOfFirst { it.id == conversationId }
-            if (idx < 0) return false
-            val convo = current[idx]
-            val remaining = convo.messages.filterNot { it.id == messageId }
-            if (remaining.size == convo.messages.size) return false
-            val updated = current.toMutableList()
-            val trimmed = if (remaining.isEmpty()) null else convo.copy(messages = remaining.toMutableList())
-            if (trimmed == null) updated.removeAt(idx) else updated[idx] = trimmed
-            _conversations.value = updated.sortedByDescending { it.lastTimestamp }
-            if (trimmed == null) forget(conversationId) else persist(trimmed)
-            return true
+            val convo = current.firstOrNull { it.id == conversationId } ?: return
+            val remaining = convo.messages.filterNot { it.id in messageIds }
+            if (remaining.size == convo.messages.size) return
+            val others = current.filterNot { it.id == conversationId }
+            if (remaining.isEmpty()) {
+                _conversations.value = others
+                forget(conversationId)
+            } else {
+                val trimmed = convo.copy(messages = remaining.toMutableList())
+                _conversations.value = (others + trimmed).sortedByDescending { it.lastTimestamp }
+                persist(trimmed)
+            }
         }
+    }
+
+    /**
+     * Puts deleted messages back where they came from, and says whether that reached the disk.
+     *
+     * The answer matters for the same reason it does in [replay]: the caller is about to delete
+     * the only other copy. On a failure nothing changes here either, so what is on screen goes
+     * on matching what is stored.
+     */
+    fun putBack(deleted: Conversation): Boolean = synchronized(lock) {
+        val before = _conversations.value
+        val after = mergeBack(before, deleted)
+        _conversations.value = after
+        persistFailed = false
+        persist(after.first { it.id == deleted.id })
+        if (persistFailed) _conversations.value = before
+        !persistFailed
+    }
+
+    /**
+     * [current] with [deleted]'s messages back in their thread, which is started again if it is
+     * gone. Unlike [mergeImports] the messages return as they were, ids, SIM and all: the radio
+     * may still be about to report on one of them by name.
+     *
+     * The thread may have moved on in the meantime. Whatever has arrived since stays, and a
+     * message somehow in both places comes back once.
+     */
+    internal fun mergeBack(current: List<Conversation>, deleted: Conversation): List<Conversation> {
+        val existing = current.firstOrNull { it.id == deleted.id }
+            ?: return (current + deleted).sortedByDescending { it.lastTimestamp }
+        val ids = existing.messages.map { it.id }.toSet()
+        val seen = existing.messages.map { fingerprint(it.body, it.timestamp, it.incoming) }.toSet()
+        val returning = deleted.messages.filter {
+            it.id !in ids && fingerprint(it.body, it.timestamp, it.incoming) !in seen
+        }
+        val whole = existing.copy(
+            title = preferredAddress(existing.title, deleted.title),
+            messages = (existing.messages + returning).sortedBy { it.timestamp }.toMutableList()
+        )
+        return (current.filterNot { it.id == deleted.id } + whole).sortedByDescending { it.lastTimestamp }
     }
 
     /**
@@ -588,7 +635,10 @@ object MessageStore {
         synchronized(lock) {
             val current = _conversations.value
             val idx = current.indexOfFirst { convo -> convo.messages.any { it.id == messageId } }
-            if (idx < 0) return
+            if (idx < 0) {
+                Trash.advanceStatus(messageId, reported)
+                return
+            }
             val convo = current[idx]
             val at = convo.messages.indexOfFirst { it.id == messageId }
             val next = nextStatus(convo.messages[at].status, reported)

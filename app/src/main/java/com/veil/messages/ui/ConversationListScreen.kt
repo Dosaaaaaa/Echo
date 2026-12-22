@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PushPin
@@ -27,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -46,6 +48,7 @@ import com.veil.messages.data.Conversation
 import com.veil.messages.data.Drafts
 import com.veil.messages.data.PhoneNumbers
 import com.veil.messages.data.Pins
+import com.veil.messages.data.Trash
 import com.veil.messages.ui.theme.AccentGradient
 import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.Divider
@@ -71,7 +74,10 @@ fun ConversationListScreen(
     onTogglePin: (String) -> Unit,
     spam: List<Conversation> = emptyList(),
     onOpenSpam: () -> Unit = {},
-    onBlock: (address: String) -> Unit = {}
+    onBlock: (address: String) -> Unit = {},
+    deletedMessages: Int = 0,
+    onOpenDeleted: () -> Unit = {},
+    snackbar: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     var pendingDelete by remember { mutableStateOf<Conversation?>(null) }
     var actionsFor by remember { mutableStateOf<Conversation?>(null) }
@@ -107,6 +113,7 @@ fun ConversationListScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             Column(Modifier.barBackdrop()) {
                 // A quiet, living subtitle — gives the header a sense of state without
@@ -138,7 +145,7 @@ fun ConversationListScreen(
         }
     ) { padding ->
         when {
-            conversations.isEmpty() && spam.isEmpty() -> EmptyInbox(Modifier.padding(padding))
+            conversations.isEmpty() && spam.isEmpty() && deletedMessages == 0 -> EmptyInbox(Modifier.padding(padding))
             matches.isEmpty() && query.isNotBlank() -> NoResults(Modifier.padding(padding), query)
             else -> LazyColumn(
                 Modifier.fillMaxSize(),
@@ -172,6 +179,17 @@ fun ConversationListScreen(
                 // the inbox.
                 if (spam.isNotEmpty() && query.isBlank()) {
                     item(key = "spam") { SpamEntry(spam, onOpenSpam, Modifier.animateItem()) }
+                }
+                if (deletedMessages > 0 && query.isBlank()) {
+                    item(key = "deleted") {
+                        FolderEntry(
+                            Icons.Filled.DeleteOutline,
+                            stringResource(R.string.trash_title),
+                            pluralStringResource(R.plurals.message_count, deletedMessages, deletedMessages),
+                            onOpenDeleted,
+                            Modifier.animateItem()
+                        )
+                    }
                 }
             }
         }
@@ -255,13 +273,20 @@ fun ConversationListScreen(
     }
 }
 
-/** Asked before a whole thread goes, from the inbox or from Spam. */
+/** Asked before a whole thread goes, from the inbox, from Spam or from inside it. */
 @Composable
 internal fun DeleteConversationDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.delete_conversation_title)) },
-        text = { Text(stringResource(R.string.delete_conversation_body, name)) },
+        text = {
+            Text(
+                stringResource(
+                    R.string.delete_conversation_body, name,
+                    pluralStringResource(R.plurals.trash_kept_for, Trash.KEEP_DAYS, Trash.KEEP_DAYS)
+                )
+            )
+        },
         confirmButton = {
             TextButton(onClick = onConfirm) { Text(stringResource(R.string.delete_action), color = DangerRed) }
         },
@@ -402,19 +427,33 @@ private fun ConversationRow(
 private fun SpamEntry(spam: List<Conversation>, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val threads = pluralStringResource(R.plurals.spam_entry_threads, spam.size, spam.size)
     val unread = spam.sumOf { it.unreadCount }
+    FolderEntry(
+        Icons.Filled.Block,
+        stringResource(R.string.spam_title),
+        if (unread > 0) stringResource(R.string.spam_entry_with_unread, threads, unread) else threads,
+        onClick, modifier
+    )
+}
+
+/** A row at the foot of the inbox that opens a folder. */
+@Composable
+private fun FolderEntry(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Row(
         modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Filled.Block, null, tint = SecondaryText, modifier = Modifier.size(22.dp))
+        Icon(icon, null, tint = SecondaryText, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.spam_title), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(2.dp))
-            Text(
-                if (unread > 0) stringResource(R.string.spam_entry_with_unread, threads, unread) else threads,
-                fontSize = 13.sp, color = SecondaryText
-            )
+            Text(subtitle, fontSize = 13.sp, color = SecondaryText)
         }
         Icon(
             Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
@@ -442,7 +481,7 @@ private fun UnreadBadge(count: Int) {
 }
 
 @Composable
-private fun Avatar(title: String) {
+internal fun Avatar(title: String) {
     Box(
         Modifier.size(52.dp)
             .shadow(4.dp, CircleShape)
