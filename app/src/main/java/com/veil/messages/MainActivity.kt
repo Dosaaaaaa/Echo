@@ -338,11 +338,13 @@ private fun AppRoot(
     }
 
     // Re-check whenever the user returns (e.g. after granting in system Settings).
+    var returns by remember { mutableIntStateOf(0) }
     DisposableEffect(activity) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 smsGranted = hasSmsPerms(activity)
                 isDefaultSms = DefaultSms.isDefault(activity)
+                returns++
             }
         }
         activity.lifecycle.addObserver(observer)
@@ -362,6 +364,16 @@ private fun AppRoot(
         }
     }
 
+    // A fingerprint enrolled in the phone's settings destroys the key behind the button, and
+    // only the Keystore knows. Asked whenever Echo locks or comes back to the front, so that the
+    // button is gone before anyone presses it rather than doing nothing when they do.
+    var fingerprintWorks by remember { mutableStateOf(true) }
+    LaunchedEffect(locked, returns) {
+        if (locked && hasPin) {
+            fingerprintWorks = withContext(Dispatchers.IO) { BiometricKey.stillWorks() }
+        }
+    }
+
     // Texts that arrived while the phone was locked are filed on the way in, so the shade's
     // summary is counting a store that only just gained them. The phone's blocklist is read off
     // the main thread and can land after the unlock, taking a thread out of that count.
@@ -369,7 +381,8 @@ private fun AppRoot(
 
     // --- The locker gates everything ---
     if (locked || rekeying) {
-        val biometricEnabled = !rekeying && hasPin && biometricAvailable(activity) && BiometricKey.isArmed()
+        val biometricEnabled = !rekeying && hasPin && fingerprintWorks &&
+            biometricAvailable(activity) && BiometricKey.isArmed()
         LockScreen(
             hasPin = hasPin && !rekeying,
             onPinEntered = { pin ->

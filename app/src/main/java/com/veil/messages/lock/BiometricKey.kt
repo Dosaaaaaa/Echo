@@ -71,9 +71,24 @@ object BiometricKey {
         KeyStore.getInstance(KEYSTORE).apply { load(null) }
     }.getOrNull()
 
-    /** Whether a fingerprint can open the archive on this phone right now. */
+    /**
+     * Whether Echo has a fingerprint copy of the archive's keys at all. Cheap enough to ask
+     * while drawing the lock screen, and it cannot tell whether that copy still opens: see
+     * [stillWorks].
+     */
     fun isArmed(): Boolean =
         SecureStore.contains(BLOB) && keyStore()?.containsAlias(ALIAS) == true
+
+    /**
+     * Whether a fingerprint can open the archive right now, asked of the Keystore.
+     *
+     * Enrolling a new fingerprint destroys the key and leaves its name behind, so [isArmed]
+     * goes on saying yes about a key that will never work again. Both places that trusted it
+     * were wrong for the same reason: the lock screen offered a button that did nothing when
+     * pressed, and [arm] saw nothing to repair. A key that turns out to be gone is disarmed on
+     * the way past, which is what makes the next passcode unlock arm a fresh one.
+     */
+    fun stillWorks(): Boolean = unwrapCipher() != null
 
     /**
      * Wraps the open archive keys under a fresh biometric-bound Keystore key.
@@ -85,7 +100,7 @@ object BiometricKey {
      */
     fun arm() {
         val plaintext = ArchiveKey.exportKeys() ?: return
-        if (isArmed()) return
+        if (stillWorks()) return
         runCatching {
             val store = keyStore() ?: return
             if (store.containsAlias(ALIAS)) store.deleteEntry(ALIAS)
