@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Message
+import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BugReport
@@ -44,6 +45,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import com.veil.messages.R
+import com.veil.messages.data.KeepFor
+import com.veil.messages.data.Retention
 import com.veil.messages.data.Backup
 import com.veil.messages.data.QuickReplies
 import com.veil.messages.debug.DebugTools
@@ -62,11 +65,20 @@ fun SettingsScreen(
     onImportExisting: () -> Unit,
     onManageContacts: () -> Unit,
     onChangePin: () -> Unit,
+    onKeepFor: (KeepFor) -> Unit,
     onExportBackup: (passphrase: String) -> Unit,
     onRestoreBackup: () -> Unit,
     onBack: () -> Unit
 ) {
     var askingPassphrase by remember { mutableStateOf(false) }
+    var askingKeepFor by remember { mutableStateOf(false) }
+    val retention by Retention.policy.collectAsState()
+
+    if (askingKeepFor) RetentionDialog(
+        policy = retention,
+        onSave = { askingKeepFor = false; onKeepFor(it ?: KeepFor.FOREVER) },
+        onDismiss = { askingKeepFor = false }
+    )
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -127,6 +139,14 @@ fun SettingsScreen(
                     title = "Import existing texts",
                     subtitle = "Copy the SMS history already on your phone. Duplicates are skipped.",
                     onClick = onImportExisting
+                )
+                RowDivider()
+                ActionRow(
+                    icon = Icons.Filled.AutoDelete, iconTint = iMessageBlue,
+                    title = stringResource(R.string.retention_title),
+                    subtitle = keepForLabel(KeepFor.of(retention.everywhere)),
+                    onClick = { askingKeepFor = true },
+                    chevron = true
                 )
             }
 

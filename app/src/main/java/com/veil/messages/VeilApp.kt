@@ -13,6 +13,7 @@ import com.veil.messages.data.MessageStore
 import com.veil.messages.data.Muted
 import com.veil.messages.data.Pins
 import com.veil.messages.data.QuickReplies
+import com.veil.messages.data.Retention
 import com.veil.messages.data.SecureStore
 import com.veil.messages.data.Trash
 import com.veil.messages.lock.LockState
@@ -35,6 +36,7 @@ class VeilApp : Application() {
         Blocklist.refresh()
         Muted.refresh()
         Archived.refresh()
+        Retention.refresh()
         Drafts.refresh()
         LockState.refreshSecurity()
         Notifications.ensureChannel(this)

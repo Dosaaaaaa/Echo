@@ -27,6 +27,12 @@ vanish; in Echo they stop interrupting you and are kept, quietly, where you can 
 - **Archive a conversation.** It leaves your inbox for **Archived**, near the bottom of the
   list, and still turns up in search. A new text brings it back, unless you have muted it too.
 
+- **Let old messages go on their own.** Settings has **Auto-delete old messages**: after 30
+  days, after a year, or never, which is how it starts. A conversation can have its own setting,
+  from the menu inside it. What goes waits in Recently deleted first. Pinned conversations,
+  conversations with a draft, and texts you haven't read are left alone. This setting is not part
+  of a backup.
+
 - **Your blocks are part of your backups**, and so is what you have muted and archived.
   Restoring one brings your blocked numbers back with everything else, so Spam does not spill
   into your inbox on a new phone.

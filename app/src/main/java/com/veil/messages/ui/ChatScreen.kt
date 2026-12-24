@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Delete
@@ -95,6 +96,7 @@ fun ChatScreen(
     onToggleMute: () -> Unit = {},
     archived: Boolean = false,
     onToggleArchive: () -> Unit = {},
+    onAutoDelete: () -> Unit = {},
     initialDraft: String = "",
     onDraftChange: (String) -> Unit = {},
     snackbar: SnackbarHostState = remember { SnackbarHostState() }
@@ -264,6 +266,11 @@ fun ChatScreen(
                                             onClick = { menuOpen = false; onToggleArchive() }
                                         )
                                     }
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.retention_menu)) },
+                                        leadingIcon = { Icon(Icons.Filled.AutoDelete, null, tint = iMessageBlue) },
+                                        onClick = { menuOpen = false; onAutoDelete() }
+                                    )
                                     // Echo can take back only its own blocks; one made in the
                                     // phone's settings is explained under the header instead.
                                     if (conversation.channel == Channel.SMS && blockedBy != BlockedBy.PHONE) {

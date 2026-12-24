@@ -1301,9 +1301,19 @@ Ledger §I and §II.
       → Seen on an Android 15 emulator on 22 December 2026: undo from inside a thread with its
       draft, undo of three messages picked out of one, putting back after a restart, kept on day 29 and gone on day 30, and *Empty*. Not
       seen on the phone.
-- [ ] **Retention policy** — auto-delete after 30 days / a year / never, global and
+- [x] **Retention policy** — auto-delete after 30 days / a year / never, global and
       per-thread, pinned threads exempt. The most effective privacy control is not
       holding the data.
+      → `data/Retention.kt`, off by default. It deletes through `Trash`, so "30 days" is thirty
+      in the thread and up to thirty more in Recently deleted. Unread texts are exempt because
+      their date is the sender's network's, and so is a thread with a draft or one on screen.
+      Putting something back sets that thread to *Never*, or the next unlock would take it
+      again. Not in backups: a restore must not start deleting on a phone nobody asked.
+      → It runs when Echo is unlocked or comes to the front, so an Echo that is never opened
+      deletes nothing. No permission and no background job, on purpose.
+      → Seen on an emulator on 24 December 2026, debug and minified: 8 303 messages, 7 360 moved
+      in about a second and a half and 943 left, compared by id, none missing and none taken that
+      was exempt. Not seen on the phone.
 - [x] **Archive** (out of the inbox, still searchable) and **mute** (silent,
       still present). Deleting is currently the only way to quiet a thread — on an
       archive with no undo.

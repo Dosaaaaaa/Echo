@@ -131,6 +131,32 @@
     <string name="trash_nothing_title">Nothing here</string>
     <string name="trash_nothing_body">Conversations and messages you delete wait here before they go for good.</string>
 
+    <string name="action_save">Save</string>
+    <!-- Shown after putting back something auto-delete would only take again. -->
+    <string name="retention_kept_after_restore">Put back. Echo won\'t auto-delete from this conversation any more.</string>
+
+    <!-- Auto-delete. Off unless chosen; what it takes waits in Recently deleted first. -->
+    <string name="retention_title">Auto-delete old messages</string>
+    <string name="retention_menu">Auto-delete</string>
+    <string name="retention_never">Never</string>
+    <string name="retention_month">After 30 days</string>
+    <string name="retention_year">After a year</string>
+    <!-- 1: the choice in Settings, such as Never. -->
+    <string name="retention_same">Same as Settings (%1$s)</string>
+    <plurals name="retention_explained">
+        <item quantity="one">Old messages move to Recently deleted, and are gone for good %d day after that. Pinned conversations, conversations with a draft, and texts you haven\'t read are left alone.</item>
+        <item quantity="other">Old messages move to Recently deleted, and are gone for good %d days after that. Pinned conversations, conversations with a draft, and texts you haven\'t read are left alone.</item>
+    </plurals>
+    <plurals name="retention_going_now">
+        <item quantity="one">%d message is already that old and moves when you save.</item>
+        <item quantity="other">%d messages are already that old and move when you save.</item>
+    </plurals>
+    <plurals name="retention_swept">
+        <item quantity="one">%d message moved to Recently deleted</item>
+        <item quantity="other">%d messages moved to Recently deleted</item>
+    </plurals>
+    <string name="retention_restore_warning">Auto-delete is on, so old messages in this backup will move to Recently deleted soon after. Turn it off in Settings first to keep them.</string>
+
     <!-- Blocking. A block files a number's texts in Spam without a notification; it never
          deletes anything, and the copy should never suggest it does. -->
     <string name="block_action">Block</string>

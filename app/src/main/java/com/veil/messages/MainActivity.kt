@@ -51,6 +51,7 @@ import com.veil.messages.data.MessageStore
 import com.veil.messages.data.Muted
 import com.veil.messages.data.PhoneNumbers
 import com.veil.messages.data.Pins
+import com.veil.messages.data.Retention
 import com.veil.messages.data.SecureStore
 import com.veil.messages.data.Trash
 import com.veil.messages.data.keepsDraft
@@ -78,6 +79,7 @@ import com.veil.messages.ui.RecentlyDeletedScreen
 import com.veil.messages.ui.SpamScreen
 import com.veil.messages.ui.RestoreConfirmDialog
 import com.veil.messages.ui.RestorePassphraseDialog
+import com.veil.messages.ui.RetentionDialog
 import com.veil.messages.ui.SettingsScreen
 import com.veil.messages.ui.theme.VeilTheme
 import kotlinx.coroutines.Dispatchers
@@ -222,8 +224,24 @@ private fun AppRoot(
     LaunchedEffect(locked) { if (locked) snackbar.currentSnackbarData?.dismiss() }
 
     fun restoreDeleted(id: String) {
-        if (Trash.restore(id)) Notifications.refreshSummary(activity)
-        else Toast.makeText(activity, R.string.restore_deleted_failed, Toast.LENGTH_LONG).show()
+        val thread = Trash.items.value.firstOrNull { it.id == id }?.conversation?.id
+        if (Trash.restore(id)) {
+            Notifications.refreshSummary(activity)
+            if (thread != null && Retention.keepAfterRestore(thread))
+                Toast.makeText(activity, R.string.retention_kept_after_restore, Toast.LENGTH_LONG).show()
+        } else Toast.makeText(activity, R.string.restore_deleted_failed, Toast.LENGTH_LONG).show()
+    }
+
+    /** Applies a choice just made, and says what it took: nothing else on screen would. */
+    fun applyRetention(after: () -> Unit = {}) {
+        scope.launch {
+            val gone = withContext(Dispatchers.IO) { Retention.sweep() }
+            Notifications.refreshSummary(activity)
+            if (gone > 0) Toast.makeText(
+                activity, activity.resources.getQuantityString(R.plurals.retention_swept, gone, gone), Toast.LENGTH_LONG
+            ).show()
+            after()
+        }
     }
 
     /** Says what was just done, and takes it back if asked to within ten seconds. */
@@ -450,6 +468,15 @@ private fun AppRoot(
     // the main thread and can land after the unlock, taking a thread out of that count.
     LaunchedEffect(locked, phoneBlocked) { if (!locked) Notifications.refreshSummary(activity) }
 
+    // Old messages go when Echo is opened: only then can it read how old they are. Not from a
+    // thread that is open, where they would vanish from under whoever is reading them.
+    LaunchedEffect(locked, returns) {
+        if (locked) return@LaunchedEffect
+        val onScreen = backStack.filterIsInstance<Screen.Chat>().map { it.id }.toSet()
+        val gone = withContext(Dispatchers.IO) { Retention.sweep(onScreen) }
+        if (gone > 0) Notifications.refreshSummary(activity)
+    }
+
     // --- The locker gates everything ---
     if (locked || rekeying) {
         val biometricEnabled = !rekeying && hasPin && fingerprintWorks &&
@@ -580,8 +607,22 @@ private fun AppRoot(
                     if (convo.hasUnread) MessageStore.markRead(s.id)
                     Notifications.clearThread(activity, address)
                 }
+                val retention by Retention.policy.collectAsState()
+                var askingKeepFor by remember { mutableStateOf(false) }
+                if (askingKeepFor) RetentionDialog(
+                    policy = retention,
+                    conversationId = s.id,
+                    onSave = { keep ->
+                        askingKeepFor = false
+                        Retention.setThread(s.id, keep)
+                        // Every message may have been old enough, and then there is no thread.
+                        applyRetention { if (backStack.last() == s && MessageStore.conversation(s.id) == null) pop() }
+                    },
+                    onDismiss = { askingKeepFor = false }
+                )
                 ChatScreen(
                     conversation = convo,
+                    onAutoDelete = { askingKeepFor = true },
                     onBack = { pop() },
                     onSend = { body ->
                         if (convo != null) {
@@ -679,6 +720,7 @@ private fun AppRoot(
                 },
                 onManageContacts = { push(Screen.Contacts) },
                 onChangePin = { rekeying = true },
+                onKeepFor = { Retention.setEverywhere(it); applyRetention() },
                 onExportBackup = { passphrase ->
                     pendingPassphrase = passphrase
                     // The document picker backgrounds the app; without this the locker

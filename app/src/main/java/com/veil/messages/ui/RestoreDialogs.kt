@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.veil.messages.R
 import com.veil.messages.data.BackupPayload
+import com.veil.messages.data.Retention
 import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.SecondaryText
 import com.veil.messages.ui.theme.iMessageGreen
@@ -161,6 +162,13 @@ fun RestoreConfirmDialog(
                         "and a reply you have half-typed is left alone.",
                     fontSize = 13.sp, color = iMessageGreen, lineHeight = 18.sp
                 )
+                if (Retention.policy.value.everywhere != 0) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        stringResource(R.string.retention_restore_warning),
+                        fontSize = 13.sp, color = DangerRed, lineHeight = 18.sp
+                    )
+                }
             }
         },
         confirmButton = { TextButton(onClick = onConfirm) { Text("Restore") } },
