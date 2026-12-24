@@ -127,6 +127,8 @@ object Backup {
         contacts = ContactStore.current(),
         pinned = Pins.pinned.value.toList(),
         blocked = Blocklist.blocked.value.toList(),
+        muted = Muted.keys.value.toList(),
+        archived = Archived.keys.value.toList(),
         quickReplies = QuickReplies.current(),
         drafts = Drafts.drafts.value
     )
@@ -260,6 +262,10 @@ data class BackupPayload(
      * every blocked number's texts back into the inbox. The phone's list is not Echo's to carry.
      */
     val blocked: List<String> = emptyList(),
+    /** [Muted], as [PhoneNumbers.key] values. */
+    val muted: List<String> = emptyList(),
+    /** [Archived], as conversation ids. */
+    val archived: List<String> = emptyList(),
     val quickReplies: List<String> = emptyList(),
     val drafts: Map<String, String> = emptyMap()
 ) {

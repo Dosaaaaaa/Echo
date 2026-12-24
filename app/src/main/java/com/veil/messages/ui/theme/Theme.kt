@@ -57,6 +57,7 @@ fun avatarGradient(key: String): Brush {
 
 private val LightColors = lightColorScheme(
     primary = iMessageBlue,
+    inversePrimary = iMessageBlue, // the snackbar's Undo, purple if left to Material
     onPrimary = Color.White,
     secondary = iMessageGreen,
     background = Color(0xFFFBFBFD), // also res/values/colors.xml
@@ -70,6 +71,7 @@ private val LightColors = lightColorScheme(
 
 private val DarkColors = darkColorScheme(
     primary = iMessageBlue,
+    inversePrimary = iMessageBlue, // the snackbar's Undo, purple if left to Material
     onPrimary = Color.White,
     secondary = iMessageGreen,
     background = Color(0xFF000000), // also res/values-night/colors.xml

@@ -178,4 +178,29 @@ class NotificationsTest {
         )
         assertEquals(0 to 0, Notifications.unreadInInbox(threads, setOf(PhoneNumbers.key("+14155550133"))))
     }
+
+    @Test
+    fun `muted and archived threads are not in the summary`() {
+        val threads = listOf(
+            thread("+14155550133", msg("one", 100), msg("two", 200)),
+            thread("+919900012345", msg("hello", 400)),
+            thread("VM-ALERTS", msg("your statement", 500))
+        )
+        assertEquals(
+            1 to 1,
+            Notifications.unreadInInbox(
+                threads, blocked = emptySet(),
+                archived = setOf(threads[1].id), muted = setOf(PhoneNumbers.key("+1 415 555 0133"))
+            )
+        )
+    }
+
+    @Test
+    fun `a notification just posted counts even if the shade has not caught up`() {
+        // Counted as nothing, it cancelled the summary, and the summary took it down.
+        assertEquals(1 to 1, Notifications.countStanding(emptyMap(), 7 to 1))
+        assertEquals("a second thread", 3 to 2, Notifications.countStanding(mapOf(8 to 2), 7 to 1))
+        assertEquals("a stale copy is replaced", 3 to 1, Notifications.countStanding(mapOf(7 to 2), 7 to 3))
+        assertEquals(0 to 0, Notifications.countStanding(emptyMap(), null))
+    }
 }

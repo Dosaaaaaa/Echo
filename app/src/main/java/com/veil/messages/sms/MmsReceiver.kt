@@ -3,6 +3,7 @@ package com.veil.messages.sms
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.veil.messages.data.Muted
 import com.veil.messages.util.Contacts
 import com.veil.messages.util.Notifications
 
@@ -30,7 +31,8 @@ class MmsReceiver : BroadcastReceiver() {
         val sender = address?.let { Contacts.nameFor(context, it) }
         // Announced even from a number blocked in Echo. A blocked text is kept quietly in Spam,
         // but nothing here is kept at all, so a notice skipped would be a message that never
-        // happened. S14 stores picture messages, and can file these with the rest.
-        Notifications.notifyMms(context, address, sender)
+        // happened. S14 stores picture messages, and can file these with the rest. From someone
+        // muted it is still shown, for the same reason, and makes no sound.
+        Notifications.notifyMms(context, address, sender, silent = address != null && Muted.isMuted(address))
     }
 }

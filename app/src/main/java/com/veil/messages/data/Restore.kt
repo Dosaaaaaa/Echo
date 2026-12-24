@@ -17,6 +17,8 @@ package com.veil.messages.data
  * | Contacts | Added unless the number already matches a saved contact. |
  * | Pins | Set union. [Pins.toggle] would be wrong — a thread pinned in both places would come back *un*pinned. |
  * | Blocklist | Set union, like pins. A number unblocked here since the backup is blocked again. |
+ * | Muted | Set union, likewise. |
+ * | Archived | Only threads this phone did not have. One that is here may have come back to the inbox since. |
  * | Quick replies | Union, order preserved, this phone's first. |
  * | Drafts | Only for threads with nothing half-typed. A draft on the phone is newer than one in a file. |
  *
@@ -33,13 +35,16 @@ object Restore {
         val contactsAdded: Int = 0,
         val pinsAdded: Int = 0,
         val blockedAdded: Int = 0,
+        val mutedAdded: Int = 0,
+        val archivedAdded: Int = 0,
         val quickRepliesAdded: Int = 0,
         val draftsAdded: Int = 0
     ) {
         /** True when the backup held nothing this phone didn't already have. */
         val addedNothing: Boolean
             get() = messagesAdded == 0 && contactsAdded == 0 && pinsAdded == 0 &&
-                blockedAdded == 0 && quickRepliesAdded == 0 && draftsAdded == 0
+                blockedAdded == 0 && mutedAdded == 0 && archivedAdded == 0 &&
+                quickRepliesAdded == 0 && draftsAdded == 0
 
         /** One line for the user, naming only what actually changed. */
         val summary: String
@@ -55,6 +60,8 @@ object Restore {
                     if (contactsAdded > 0) add(plural(contactsAdded, "contact"))
                     if (pinsAdded > 0) add(plural(pinsAdded, "pinned thread"))
                     if (blockedAdded > 0) add(plural(blockedAdded, "blocked number"))
+                    if (mutedAdded > 0) add(plural(mutedAdded, "muted conversation"))
+                    if (archivedAdded > 0) add(plural(archivedAdded, "archived conversation"))
                     if (quickRepliesAdded > 0) add(plural(quickRepliesAdded, "quick reply", "quick replies"))
                     if (draftsAdded > 0) add(plural(draftsAdded, "draft"))
                 }
@@ -72,12 +79,16 @@ object Restore {
      * what the file contains and agreed to it.
      */
     fun apply(payload: BackupPayload): Result {
+        // Asked before the messages go in, while "did this phone have it" still has an answer.
+        val toArchive = archivesToAdd(MessageStore.conversations.value.map { it.id }, payload)
         val items = toImportItems(payload.conversations)
         val messagesAdded = MessageStore.importBatch(items)
 
         val contactsAdded = ContactStore.importMany(payload.contacts.map { it.name to it.number })
         val pinsAdded = Pins.merge(payload.pinned)
         val blockedAdded = Blocklist.merge(payload.blocked)
+        val mutedAdded = Muted.merge(payload.muted)
+        val archivedAdded = Archived.merge(toArchive)
 
         val currentReplies = QuickReplies.current()
         val mergedReplies = mergeQuickReplies(currentReplies, payload.quickReplies)
@@ -93,6 +104,8 @@ object Restore {
             contactsAdded = contactsAdded,
             pinsAdded = pinsAdded,
             blockedAdded = blockedAdded,
+            mutedAdded = mutedAdded,
+            archivedAdded = archivedAdded,
             quickRepliesAdded = repliesAdded,
             draftsAdded = newDrafts.size
         )
@@ -144,6 +157,16 @@ object Restore {
         incoming: Map<String, String>
     ): Map<String, String> =
         incoming.filter { (id, text) -> text.isNotBlank() && current[id].isNullOrBlank() }
+
+    /**
+     * The threads to put away again: archived in the backup, and new to this phone. One already
+     * here is in the inbox because someone wrote, or because it was wanted there.
+     */
+    internal fun archivesToAdd(here: Collection<String>, payload: BackupPayload): List<String> {
+        val present = here.toSet()
+        val restored = payload.conversations.map { it.id }.toSet()
+        return payload.archived.filter { it in restored && it !in present }
+    }
 
     private fun tidy(list: List<String>): List<String> =
         list.map { it.trim() }.filter { it.isNotEmpty() }.distinct()

@@ -21,7 +21,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
@@ -89,6 +91,10 @@ fun ChatScreen(
     blockedBy: BlockedBy? = null,
     onBlock: () -> Unit = {},
     onUnblock: () -> Unit = {},
+    muted: Boolean = false,
+    onToggleMute: () -> Unit = {},
+    archived: Boolean = false,
+    onToggleArchive: () -> Unit = {},
     initialDraft: String = "",
     onDraftChange: (String) -> Unit = {},
     snackbar: SnackbarHostState = remember { SnackbarHostState() }
@@ -220,7 +226,11 @@ fun ChatScreen(
                         Column(Modifier.weight(1f)) {
                             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                             conversation?.channel?.let {
-                                Text(Format.channelLabel(it), fontSize = 12.sp, color = SecondaryText)
+                                val label = Format.channelLabel(it)
+                                Text(
+                                    if (muted) stringResource(R.string.chat_subtitle_muted, label) else label,
+                                    fontSize = 12.sp, color = SecondaryText
+                                )
                             }
                         }
                         if (conversation != null) {
@@ -237,6 +247,23 @@ fun ChatScreen(
                                             messages.lastOrNull()?.let { selection = setOf(it.id) }
                                         }
                                     )
+                                    // A blocked thread is in Spam and already silent.
+                                    if (blockedBy == null) {
+                                        if (conversation.channel == Channel.SMS) DropdownMenuItem(
+                                            text = {
+                                                Text(stringResource(if (muted) R.string.unmute_action else R.string.mute_action))
+                                            },
+                                            leadingIcon = { Icon(Icons.Filled.NotificationsOff, null, tint = iMessageBlue) },
+                                            onClick = { menuOpen = false; onToggleMute() }
+                                        )
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(stringResource(if (archived) R.string.unarchive_action else R.string.archive_action))
+                                            },
+                                            leadingIcon = { Icon(Icons.Filled.Archive, null, tint = iMessageBlue) },
+                                            onClick = { menuOpen = false; onToggleArchive() }
+                                        )
+                                    }
                                     // Echo can take back only its own blocks; one made in the
                                     // phone's settings is explained under the header instead.
                                     if (conversation.channel == Channel.SMS && blockedBy != BlockedBy.PHONE) {

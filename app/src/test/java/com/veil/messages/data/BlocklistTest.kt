@@ -122,4 +122,31 @@ class BlocklistTest {
     fun `an address with nothing in it is never blocked`() {
         assertNull(BlockedBy.of("   ", setOf(""), setOf("")))
     }
+
+    // --- The archive -------------------------------------------------------------------
+
+    @Test
+    fun `an archived thread leaves the inbox and nothing about it changes`() {
+        val away = thread("+919900012345")
+        val folders = Folders.of(listOf(away, thread("+15551234567")), emptySet(), setOf(away.id))
+        assertSame(away, folders.archived.single())
+        assertEquals("+15551234567", folders.inbox.single().title)
+        assertTrue(folders.spam.isEmpty())
+    }
+
+    @Test
+    fun `a blocked thread that was archived is in Spam, and only there`() {
+        val both = thread("+919900012345")
+        val folders = Folders.of(listOf(both), setOf("9900012345"), setOf(both.id))
+        assertSame(both, folders.spam.single())
+        assertTrue(folders.archived.isEmpty() && folders.inbox.isEmpty())
+    }
+
+    @Test
+    fun `archiving a texter leaves a local note with the same title alone`() {
+        val texter = thread("VM-ALERTS")
+        val note = thread("VM-ALERTS", channel = Channel.entries.first { it != Channel.SMS })
+        val folders = Folders.of(listOf(texter, note), emptySet(), setOf(texter.id))
+        assertSame(note, folders.inbox.single())
+    }
 }

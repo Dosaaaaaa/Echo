@@ -265,4 +265,20 @@ class RestoreTest {
         assertEquals(listOf("written out", "and back"), result.conversations.single().messages.map { it.body })
         assertEquals(listOf("9900012345"), decoded.pinned)
     }
+
+    @Test
+    fun `only a thread new to this phone is archived by a restore`() {
+        // One that is already here may have come back to the inbox because someone wrote. A
+        // month-old file has no business putting that text out of sight.
+        val here = MessageStore.conversationId(Channel.SMS, "+919900012345")
+        val fresh = MessageStore.conversationId(Channel.SMS, "VM-ALERTS")
+        val payload = BackupPayload(
+            exportedAt = 1L, appVersion = "1.15-echo",
+            conversations = backupOf(convo("+919900012345", msg(here, "a", 1)), convo("VM-ALERTS", msg(fresh, "b", 2))),
+            archived = listOf(here, fresh, "SMS:5550000000")
+        )
+        assertEquals(listOf(fresh), Restore.archivesToAdd(listOf(here), payload))
+        assertFalse(Restore.Result(archivedAdded = 1).addedNothing)
+        assertFalse(Restore.Result(mutedAdded = 1).addedNothing)
+    }
 }

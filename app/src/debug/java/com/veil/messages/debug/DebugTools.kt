@@ -6,12 +6,12 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import com.veil.messages.data.ArchiveKey
-import com.veil.messages.data.Blocklist
 import com.veil.messages.data.Channel
 import com.veil.messages.data.ContactStore
 import com.veil.messages.data.Conversation
 import com.veil.messages.data.ImportItem
 import com.veil.messages.data.MessageStore
+import com.veil.messages.data.Muted
 import com.veil.messages.data.MsgStatus
 import com.veil.messages.data.SecureStore
 import com.veil.messages.lock.LockState
@@ -247,8 +247,8 @@ object DebugTools {
         val (address, body) = script[fakeIndex++ % script.size]
         // A fresh timestamp every time, so the store's duplicate check never swallows a repeat.
         MessageStore.addIncoming(Channel.SMS, address, body, System.currentTimeMillis())
-        // As SmsReceiver does: a blocked number's text is filed into Spam, and not announced.
-        if (!Blocklist.isBlocked(address)) {
+        // As SmsReceiver does: a blocked or muted number's text is filed, and not announced.
+        if (Muted.mayAnnounce(address)) {
             Notifications.notifyMessage(context, address, Contacts.nameFor(context, address), body)
         }
         return "Text from " + address + ": " + body.take(28)
@@ -282,7 +282,7 @@ object DebugTools {
         script.forEachIndexed { i, (address, body) ->
             handler.postDelayed({
                 MessageStore.addIncoming(Channel.SMS, address, body, System.currentTimeMillis())
-                if (!Blocklist.isBlocked(address)) {
+                if (Muted.mayAnnounce(address)) {
                     Notifications.notifyMessage(context, address, Contacts.nameFor(context, address), body)
                 }
             }, (i + 1) * 1_500L)

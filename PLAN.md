@@ -1304,9 +1304,20 @@ Ledger §I and §II.
 - [ ] **Retention policy** — auto-delete after 30 days / a year / never, global and
       per-thread, pinned threads exempt. The most effective privacy control is not
       holding the data.
-- [ ] **Archive** (out of the inbox, still searchable) and **mute** (silent,
+- [x] **Archive** (out of the inbox, still searchable) and **mute** (silent,
       still present). Deleting is currently the only way to quiet a thread — on an
       archive with no undo.
+      → `data/KeySet.kt`. Two sets of keys in the preferences, not the archive, so they hold
+      while Echo is locked. A new text brings an archived thread back unless its sender is muted;
+      writing to someone always does. Both travel in backups, but a restore only archives threads
+      the phone did not have. A muted sender's picture message is still announced, silently,
+      because nothing keeps it until S14.
+      → Seen on an emulator with the minified build on 24 December 2026, locked and unlocked. Not
+      seen on the phone. The backup half is covered by unit tests only.
+      → Found on the way: a text to a locked Echo could lose its notification. With only the
+      summary standing, the shade was counted before it held the new one, the count of nothing
+      cancelled the summary, and that took the notification with it. Since S07. See
+      `Notifications.countStanding`.
 
 ## S11 · Inside a thread · `M`
 

@@ -440,6 +440,7 @@ object MessageStore {
         timestamp: Long,
         subscriptionId: Int = NO_SUBSCRIPTION
     ) {
+        Archived.onIncoming(conversationId(channel, address), address)
         synchronized(lock) {
             if (!isOpen) {
                 spool(PendingOp.Incoming(channel, address, body, timestamp, subscriptionId))
@@ -455,6 +456,7 @@ object MessageStore {
     /** Records an outgoing message into an existing thread. Returns the new message id. */
     fun addOutgoing(conversationId: String, body: String, status: MsgStatus = MsgStatus.NONE): String? {
         val convo = conversation(conversationId) ?: return null
+        Archived.unarchive(conversationId)
         return append(convo.channel, convo.title, body, System.currentTimeMillis(), incoming = false, status = status)
     }
 
@@ -474,6 +476,8 @@ object MessageStore {
         subscriptionId: Int = NO_SUBSCRIPTION
     ): String {
         val now = System.currentTimeMillis()
+        // Writing to someone takes their thread back out, muted or not.
+        Archived.unarchive(conversationId(channel, address))
         synchronized(lock) {
             if (!isOpen) {
                 val id = UUID.randomUUID().toString()

@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -81,7 +82,11 @@ fun SpamScreen(
         }
     ) { padding ->
         if (conversations.isEmpty()) {
-            EmptySpam(Modifier.padding(padding))
+            EmptyFolder(
+                Icons.Filled.Block,
+                stringResource(R.string.spam_empty_title), stringResource(R.string.spam_empty_body),
+                Modifier.padding(padding)
+            )
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.clearOfBars(top = 4.dp, bottom = 4.dp)) {
                 items(conversations, key = { it.id }) { convo ->
@@ -188,19 +193,20 @@ internal fun BlockedNotice(blockedBy: BlockedBy, onUnblock: () -> Unit) {
     }
 }
 
+/** What Spam or the archive says when there is nothing in it. */
 @Composable
-private fun EmptySpam(modifier: Modifier) {
+internal fun EmptyFolder(icon: ImageVector, title: String, body: String, modifier: Modifier) {
     Column(
         modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(Icons.Filled.Block, null, tint = SecondaryText.copy(alpha = 0.4f), modifier = Modifier.size(64.dp))
+        Icon(icon, null, tint = SecondaryText.copy(alpha = 0.4f), modifier = Modifier.size(64.dp))
         Spacer(Modifier.height(16.dp))
-        Text(stringResource(R.string.spam_empty_title), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         Text(
-            stringResource(R.string.spam_empty_body),
+            body,
             fontSize = 14.sp, color = SecondaryText, textAlign = TextAlign.Center
         )
     }

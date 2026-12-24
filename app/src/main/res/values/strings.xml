@@ -142,6 +142,23 @@
     <string name="blocked_by_phone">Blocked in your phone\'s settings, so new texts from this number never reach Echo. Unblock it there to hear from them again.</string>
     <string name="blocked_by_phone_short">Blocked in your phone\'s settings</string>
 
+    <!-- Muting. Texts still arrive in the inbox, unread; they only stop making themselves known. -->
+    <string name="mute_action">Mute</string>
+    <string name="unmute_action">Unmute</string>
+    <string name="muted_label">Muted</string>
+    <!-- Under the name in a thread. 1: what kind of thread it is, such as SMS. -->
+    <string name="chat_subtitle_muted">%1$s · Muted</string>
+    <string name="restore_detail_muted">Muted conversations</string>
+
+    <!-- The archive: threads put away. A new text brings one back, unless its sender is muted. -->
+    <string name="archive_title">Archived</string>
+    <string name="archive_subtitle">Out of your inbox, still in search</string>
+    <string name="archive_action">Archive</string>
+    <string name="unarchive_action">Move to inbox</string>
+    <string name="archived_conversation">Conversation archived</string>
+    <string name="archive_empty_title">Nothing archived</string>
+    <string name="archive_empty_body">Conversations you archive wait here. A new text brings one back to your inbox, unless you\'ve muted it.</string>
+
     <!-- The Spam folder: threads whose sender is blocked. -->
     <string name="spam_title">Spam</string>
     <string name="spam_subtitle">Texts from numbers you\'ve blocked</string>

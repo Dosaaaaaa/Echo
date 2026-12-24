@@ -66,6 +66,8 @@ class BackupTest {
             ),
             pinned = listOf("9900012345"),
             blocked = listOf("vm-alerts"),
+            muted = listOf("9900067890"),
+            archived = listOf(b),
             quickReplies = listOf("On my way", "Can't talk right now"),
             drafts = mapOf(a to "half a sentence that was never sent")
         )
@@ -81,6 +83,8 @@ class BackupTest {
         assertEquals(original.contacts, restored.contacts)
         assertEquals(original.pinned, restored.pinned)
         assertEquals(original.blocked, restored.blocked)
+        assertEquals(original.muted, restored.muted)
+        assertEquals(original.archived, restored.archived)
         assertEquals(original.quickReplies, restored.quickReplies)
         assertEquals(original.drafts, restored.drafts)
         assertEquals(original.conversations.size, restored.conversations.size)

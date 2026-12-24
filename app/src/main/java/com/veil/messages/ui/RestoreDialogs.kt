@@ -147,6 +147,12 @@ fun RestoreConfirmDialog(
                 if (payload.blocked.isNotEmpty()) {
                     DetailLine(stringResource(R.string.restore_detail_blocked), payload.blocked.size.toString())
                 }
+                if (payload.muted.isNotEmpty()) {
+                    DetailLine(stringResource(R.string.restore_detail_muted), payload.muted.size.toString())
+                }
+                if (payload.archived.isNotEmpty()) {
+                    DetailLine(stringResource(R.string.archive_title), payload.archived.size.toString())
+                }
                 DetailLine("Written by", "Echo ${payload.appVersion}")
 
                 Spacer(Modifier.height(14.dp))

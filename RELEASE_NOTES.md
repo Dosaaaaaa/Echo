@@ -21,14 +21,26 @@ vanish; in Echo they stop interrupting you and are kept, quietly, where you can 
   inbox, for 30 days, and you can put it back exactly as it was, down to a reply you had
   half-typed. It is locked with your passcode like everything else.
 
-- **Your blocks are part of your backups.** Restoring one brings your blocked numbers back with
-  everything else, so Spam does not spill into your inbox on a new phone.
+- **Mute a conversation.** Its texts still arrive in your inbox, without a sound or a
+  notification.
+
+- **Archive a conversation.** It leaves your inbox for **Archived**, near the bottom of the
+  list, and still turns up in search. A new text brings it back, unless you have muted it too.
+
+- **Your blocks are part of your backups**, and so is what you have muted and archived.
+  Restoring one brings your blocked numbers back with everything else, so Spam does not spill
+  into your inbox on a new phone.
 
 ### Changed
 
 - **Unlocking no longer freezes the screen.** On a long history, checking the passcode and
   reading your messages can take a few seconds. Echo now says **Opening…** while it does, and
   keeps receiving texts meanwhile.
+
+### Fixed
+
+- **A text arriving while Echo was locked could lose its notification.** The text was kept and
+  was there when you unlocked, but nothing told you it had come.
 
 ### Privacy (unchanged)
 

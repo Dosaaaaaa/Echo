@@ -5,10 +5,12 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import com.veil.messages.data.Archived
 import com.veil.messages.data.Blocklist
 import com.veil.messages.data.ContactStore
 import com.veil.messages.data.Drafts
 import com.veil.messages.data.MessageStore
+import com.veil.messages.data.Muted
 import com.veil.messages.data.Pins
 import com.veil.messages.data.QuickReplies
 import com.veil.messages.data.SecureStore
@@ -31,6 +33,8 @@ class VeilApp : Application() {
         ContactStore.refresh()
         Pins.refresh()
         Blocklist.refresh()
+        Muted.refresh()
+        Archived.refresh()
         Drafts.refresh()
         LockState.refreshSecurity()
         Notifications.ensureChannel(this)

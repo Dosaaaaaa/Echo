@@ -39,6 +39,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import com.veil.messages.data.Backup
 import com.veil.messages.data.BlockedBy
+import com.veil.messages.data.Archived
 import com.veil.messages.data.Blocklist
 import com.veil.messages.data.BackupError
 import com.veil.messages.data.BackupPayload
@@ -47,6 +48,8 @@ import com.veil.messages.data.Channel
 import com.veil.messages.data.Drafts
 import com.veil.messages.data.Folders
 import com.veil.messages.data.MessageStore
+import com.veil.messages.data.Muted
+import com.veil.messages.data.PhoneNumbers
 import com.veil.messages.data.Pins
 import com.veil.messages.data.SecureStore
 import com.veil.messages.data.Trash
@@ -62,6 +65,7 @@ import com.veil.messages.util.Contacts
 import com.veil.messages.util.DefaultSms
 import com.veil.messages.util.Notifications
 import com.veil.messages.util.SystemBlocklist
+import com.veil.messages.ui.ArchiveScreen
 import com.veil.messages.ui.ChatScreen
 import com.veil.messages.ui.ContactsScreen
 import com.veil.messages.ui.ConversationListScreen
@@ -109,6 +113,7 @@ private sealed interface Screen {
          */
         val draft = NewMessageDraft(addresses, body)
     }
+    data object Archive : Screen
     data object Settings : Screen
     data object Contacts : Screen
     data object Spam : Screen
@@ -192,8 +197,10 @@ private fun AppRoot(
     // Folders). The phone's own list is only readable while Echo holds the SMS role.
     val echoBlocked by Blocklist.blocked.collectAsState()
     val phoneBlocked by SystemBlocklist.keys.collectAsState()
-    val folders = remember(conversations, echoBlocked, phoneBlocked) {
-        Folders.of(conversations, echoBlocked + phoneBlocked)
+    val archivedIds by Archived.keys.collectAsState()
+    val mutedKeys by Muted.keys.collectAsState()
+    val folders = remember(conversations, echoBlocked, phoneBlocked, archivedIds) {
+        Folders.of(conversations, echoBlocked + phoneBlocked, archivedIds)
     }
 
     val scope = rememberCoroutineScope()
@@ -219,6 +226,19 @@ private fun AppRoot(
         else Toast.makeText(activity, R.string.restore_deleted_failed, Toast.LENGTH_LONG).show()
     }
 
+    /** Says what was just done, and takes it back if asked to within ten seconds. */
+    fun offerUndo(message: String, undo: () -> Unit) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            // Long is ten seconds. Missing it costs nothing: whatever was done can also be
+            // undone from the folder it went to.
+            val answer = snackbar.showSnackbar(
+                message, activity.getString(R.string.action_undo), duration = SnackbarDuration.Long
+            )
+            if (answer == SnackbarResult.ActionPerformed) undo()
+        }
+    }
+
     /** Deletes a thread, or [messageIds] out of it, and offers it back for ten seconds. */
     fun delete(id: String, messageIds: Set<String>? = null) {
         val deleted = Trash.delete(id, messageIds)
@@ -235,13 +255,29 @@ private fun AppRoot(
         val count = deleted.conversation.messages.size
         val message = if (messageIds == null) activity.getString(R.string.deleted_conversation)
         else activity.resources.getQuantityString(R.plurals.deleted_messages, count, count)
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            // Long is ten seconds. Missing it costs nothing: Recently deleted has the same button.
-            val answer = snackbar.showSnackbar(
-                message, activity.getString(R.string.action_undo), duration = SnackbarDuration.Long
-            )
-            if (answer == SnackbarResult.ActionPerformed) restoreDeleted(deleted.id)
+        offerUndo(message) { restoreDeleted(deleted.id) }
+    }
+
+    fun unarchive(id: String) {
+        Archived.unarchive(id)
+        Notifications.refreshSummary(activity)
+    }
+
+    // Both take the thread's own notification down, and the summary depends on it: it does not
+    // count these threads, so one left standing would go when the summary did.
+    fun archive(id: String) {
+        Archived.archive(id)
+        MessageStore.conversation(id)?.let { Notifications.clearThread(activity, it.title) }
+        offerUndo(activity.getString(R.string.archived_conversation)) { unarchive(id) }
+    }
+
+    fun toggleMute(address: String) {
+        if (Muted.isMuted(address)) {
+            Muted.unmute(address)
+            Notifications.refreshSummary(activity)
+        } else {
+            Muted.mute(address)
+            Notifications.clearThread(activity, address)
         }
     }
 
@@ -524,6 +560,11 @@ private fun AppRoot(
                 spam = folders.spam,
                 onOpenSpam = { push(Screen.Spam) },
                 onBlock = { block(it) },
+                archived = folders.archived,
+                onOpenArchive = { push(Screen.Archive) },
+                onArchive = { archive(it) },
+                onUnarchive = { unarchive(it) },
+                onToggleMute = { toggleMute(it) },
                 deletedMessages = recentlyDeleted.sumOf { it.conversation.messages.size },
                 onOpenDeleted = { push(Screen.RecentlyDeleted) },
                 snackbar = snackbar
@@ -575,6 +616,13 @@ private fun AppRoot(
                     blockedBy = convo?.let { BlockedBy.of(it.title, echoBlocked, phoneBlocked) },
                     onBlock = { convo?.let { block(it.title) } },
                     onUnblock = { convo?.let { unblock(it.title) } },
+                    muted = convo != null && convo.channel == Channel.SMS &&
+                        PhoneNumbers.key(convo.title) in mutedKeys,
+                    onToggleMute = { convo?.let { toggleMute(it.title) } },
+                    archived = s.id in archivedIds,
+                    onToggleArchive = {
+                        if (s.id in archivedIds) unarchive(s.id) else { archive(s.id); pop() }
+                    },
                     snackbar = snackbar
                 )
             }
@@ -597,6 +645,15 @@ private fun AppRoot(
                 onOpen = { push(Screen.Chat(it)) },
                 onBack = { pop() },
                 onUnblock = { unblock(it) },
+                onDelete = { delete(it) },
+                snackbar = snackbar
+            )
+            is Screen.Archive -> ArchiveScreen(
+                conversations = folders.archived,
+                onOpen = { push(Screen.Chat(it)) },
+                onBack = { pop() },
+                onUnarchive = { unarchive(it) },
+                onToggleMute = { toggleMute(it) },
                 onDelete = { delete(it) },
                 snackbar = snackbar
             )

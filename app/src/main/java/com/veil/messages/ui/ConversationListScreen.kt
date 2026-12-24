@@ -10,13 +10,17 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.SearchOff
@@ -46,6 +50,7 @@ import com.veil.messages.data.Channel
 import com.veil.messages.data.ContactStore
 import com.veil.messages.data.Conversation
 import com.veil.messages.data.Drafts
+import com.veil.messages.data.Muted
 import com.veil.messages.data.PhoneNumbers
 import com.veil.messages.data.Pins
 import com.veil.messages.data.Trash
@@ -75,6 +80,11 @@ fun ConversationListScreen(
     spam: List<Conversation> = emptyList(),
     onOpenSpam: () -> Unit = {},
     onBlock: (address: String) -> Unit = {},
+    archived: List<Conversation> = emptyList(),
+    onOpenArchive: () -> Unit = {},
+    onArchive: (conversationId: String) -> Unit = {},
+    onUnarchive: (conversationId: String) -> Unit = {},
+    onToggleMute: (address: String) -> Unit = {},
     deletedMessages: Int = 0,
     onOpenDeleted: () -> Unit = {},
     snackbar: SnackbarHostState = remember { SnackbarHostState() }
@@ -90,6 +100,7 @@ fun ConversationListScreen(
 
     val book by ContactStore.contacts.collectAsState()
     val pinnedKeys by Pins.pinned.collectAsState()
+    val mutedKeys by Muted.keys.collectAsState()
     val drafts by Drafts.drafts.collectAsState()
 
     // Search has to resolve names the same way the rows do, or it silently can't find people
@@ -97,13 +108,18 @@ fun ConversationListScreen(
     // on the private book alone missed every thread named from system contacts. Resolved off the
     // main thread in one pass (Contacts.nameFor caches), then searched as plain strings so
     // typing is never blocked on a content-resolver query.
-    val names by produceState(initialValue = emptyMap<String, String>(), conversations, book) {
+    val names by produceState(initialValue = emptyMap<String, String>(), conversations, archived, book) {
         value = withContext(Dispatchers.IO) {
-            conversations.associate { it.title to Contacts.nameFor(context, it.title) }
+            (conversations + archived).associate { it.title to Contacts.nameFor(context, it.title) }
         }
     }
     val matches = remember(conversations, names, query) {
         conversations.filter { matchesQuery(it, names[it.title].orEmpty(), query) }
+    }
+    // Archived threads only turn up when they are looked for.
+    val archivedMatches = remember(archived, names, query) {
+        if (query.isBlank()) emptyList()
+        else archived.filter { matchesQuery(it, names[it.title].orEmpty(), query) }
     }
     val pinned = remember(matches, pinnedKeys) { matches.filter { Pins.keyFor(it.title) in pinnedKeys } }
     val others = remember(matches, pinnedKeys) { matches.filterNot { Pins.keyFor(it.title) in pinnedKeys } }
@@ -134,7 +150,7 @@ fun ConversationListScreen(
                         }
                     }
                 )
-                if (conversations.isNotEmpty()) {
+                if (conversations.isNotEmpty() || archived.isNotEmpty()) {
                     SearchField(
                         value = query,
                         onValueChange = { query = it },
@@ -145,8 +161,9 @@ fun ConversationListScreen(
         }
     ) { padding ->
         when {
-            conversations.isEmpty() && spam.isEmpty() && deletedMessages == 0 -> EmptyInbox(Modifier.padding(padding))
-            matches.isEmpty() && query.isNotBlank() -> NoResults(Modifier.padding(padding), query)
+            conversations.isEmpty() && spam.isEmpty() && archived.isEmpty() && deletedMessages == 0 ->
+                EmptyInbox(Modifier.padding(padding))
+            matches.isEmpty() && archivedMatches.isEmpty() && query.isNotBlank() -> NoResults(Modifier.padding(padding), query)
             else -> LazyColumn(
                 Modifier.fillMaxSize(),
                 state = listState,
@@ -174,11 +191,35 @@ fun ConversationListScreen(
                         modifier = Modifier.animateItem()
                     )
                 }
+                if (archivedMatches.isNotEmpty()) {
+                    item(key = "archived-label") { SectionLabel(stringResource(R.string.archive_title)) }
+                    items(archivedMatches, key = { it.id }) { convo ->
+                        ConversationEntry(
+                            convo = convo, isPinned = false, draft = drafts[convo.id].orEmpty(),
+                            onOpen = onOpen,
+                            onLongClick = { actionsFor = convo },
+                            modifier = Modifier.animateItem()
+                        )
+                    }
+                }
+                if (archived.isNotEmpty() && query.isBlank()) {
+                    item(key = "archive") {
+                        ThreadsEntry(
+                            Icons.Filled.Archive, stringResource(R.string.archive_title),
+                            archived, onOpenArchive, Modifier.animateItem()
+                        )
+                    }
+                }
                 // At the foot of the list: always there while Spam holds anything, never in
                 // the way of the threads that matter. Not a search result — search is for
                 // the inbox.
                 if (spam.isNotEmpty() && query.isBlank()) {
-                    item(key = "spam") { SpamEntry(spam, onOpenSpam, Modifier.animateItem()) }
+                    item(key = "spam") {
+                        ThreadsEntry(
+                            Icons.Filled.Block, stringResource(R.string.spam_title),
+                            spam, onOpenSpam, Modifier.animateItem()
+                        )
+                    }
                 }
                 if (deletedMessages > 0 && query.isBlank()) {
                     item(key = "deleted") {
@@ -195,7 +236,7 @@ fun ConversationListScreen(
         }
     }
 
-    // Long-press action sheet: pin, toggle read/unread, block or delete.
+    // Long-press action sheet: pin, toggle read/unread, mute, archive, block or delete.
     actionsFor?.let { convo ->
         val name = rememberDisplayName(convo.title)
         val isPinned = Pins.keyFor(convo.title) in pinnedKeys
@@ -203,7 +244,8 @@ fun ConversationListScreen(
             onDismissRequest = { actionsFor = null },
             title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             text = {
-                Column {
+                // Six rows are taller than a phone held sideways.
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
                         if (isPinned) "Unpin from top" else "Pin to top",
                         fontSize = 16.sp,
@@ -230,8 +272,20 @@ fun ConversationListScreen(
                             }
                             .padding(vertical = 14.dp)
                     )
-                    // Only a texter can be blocked; a local note has no sender.
+                    HorizontalDivider(color = Divider)
+                    val isArchived = archived.any { it.id == convo.id }
+                    SheetAction(stringResource(if (isArchived) R.string.unarchive_action else R.string.archive_action)) {
+                        if (isArchived) onUnarchive(convo.id) else onArchive(convo.id)
+                        actionsFor = null
+                    }
+                    // Only a texter can be muted or blocked; a local note has no sender.
                     if (convo.channel == Channel.SMS) {
+                        HorizontalDivider(color = Divider)
+                        val isMuted = PhoneNumbers.key(convo.title) in mutedKeys
+                        SheetAction(stringResource(if (isMuted) R.string.unmute_action else R.string.mute_action)) {
+                            onToggleMute(convo.title)
+                            actionsFor = null
+                        }
                         HorizontalDivider(color = Divider)
                         Text(
                             stringResource(R.string.block_action),
@@ -273,6 +327,15 @@ fun ConversationListScreen(
     }
 }
 
+/** One line of a long-press sheet. */
+@Composable
+internal fun SheetAction(label: String, color: Color = Color.Unspecified, onClick: () -> Unit) {
+    Text(
+        label, fontSize = 16.sp, color = color,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp)
+    )
+}
+
 /** Asked before a whole thread goes, from the inbox, from Spam or from inside it. */
 @Composable
 internal fun DeleteConversationDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
@@ -308,7 +371,7 @@ private fun matchesQuery(convo: Conversation, name: String, query: String): Bool
     return convo.messages.any { it.body.contains(q, ignoreCase = true) }
 }
 
-/** One inbox row plus its hairline — shared by the pinned group, the rest of the list and Spam. */
+/** One inbox row plus its hairline — shared by the inbox, Spam and the archive. */
 @Composable
 internal fun ConversationEntry(
     convo: Conversation,
@@ -341,6 +404,7 @@ private fun ConversationRow(
 ) {
     val name = rememberDisplayName(convo.title)
     val unread = convo.hasUnread
+    val mutedKeys by Muted.keys.collectAsState()
 
     // A whisper of accent tint slides in behind unread threads — enough to draw
     // the eye, never enough to look like a highlight. Animated so a thread
@@ -394,10 +458,17 @@ private fun ConversationRow(
             )
         }
         Spacer(Modifier.width(10.dp))
-        // Trailing meta: a pin glyph for favourites, the timestamp, and for unread
+        // Trailing meta: a glyph for a muted thread and for a favourite, the timestamp, and for unread
         // threads a soft count badge.
         Column(horizontalAlignment = Alignment.End) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (convo.channel == Channel.SMS && PhoneNumbers.key(convo.title) in mutedKeys) {
+                    Icon(
+                        Icons.Filled.NotificationsOff, stringResource(R.string.muted_label),
+                        tint = SecondaryText, modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
                 if (isPinned) {
                     Icon(
                         Icons.Filled.PushPin, "Pinned",
@@ -420,16 +491,23 @@ private fun ConversationRow(
 }
 
 /**
- * The way into Spam. Quiet on purpose: a blocked number's texts arrive without a sound, and
- * the inbox should not start nagging about them instead — but they are never out of reach.
+ * The way into Spam or the archive. Quiet on purpose: a blocked number's texts arrive without a
+ * sound, and the inbox should not start nagging about them instead — but they are never out of
+ * reach.
  */
 @Composable
-private fun SpamEntry(spam: List<Conversation>, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val threads = pluralStringResource(R.plurals.spam_entry_threads, spam.size, spam.size)
-    val unread = spam.sumOf { it.unreadCount }
+private fun ThreadsEntry(
+    icon: ImageVector,
+    title: String,
+    held: List<Conversation>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val threads = pluralStringResource(R.plurals.spam_entry_threads, held.size, held.size)
+    val unread = held.sumOf { it.unreadCount }
     FolderEntry(
-        Icons.Filled.Block,
-        stringResource(R.string.spam_title),
+        icon,
+        title,
         if (unread > 0) stringResource(R.string.spam_entry_with_unread, threads, unread) else threads,
         onClick, modifier
     )

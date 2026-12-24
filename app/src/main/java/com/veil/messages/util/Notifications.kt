@@ -15,12 +15,14 @@ import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.veil.messages.R
+import com.veil.messages.data.Archived
 import com.veil.messages.data.Blocklist
 import com.veil.messages.data.Channel
 import com.veil.messages.data.Conversation
 import com.veil.messages.data.Folders
 import com.veil.messages.data.Message
 import com.veil.messages.data.MessageStore
+import com.veil.messages.data.Muted
 import com.veil.messages.data.NO_SUBSCRIPTION
 import com.veil.messages.data.PhoneNumbers
 import com.veil.messages.data.QuickReplies
@@ -186,7 +188,7 @@ object Notifications {
             context, address, sender, shown,
             code = codeFor(shown.map { it.first }), subscriptionId = subscriptionId
         )
-        refreshSummary(context)
+        refreshSummary(context, posted = threadId(address) to shown.size)
     }
 
     /**
@@ -197,7 +199,7 @@ object Notifications {
      * message does not arrive late or badly, it never happened at all. Saying so plainly is
      * the difference between a limitation and a data loss.
      */
-    fun notifyMms(context: Context, address: String?, sender: String?) {
+    fun notifyMms(context: Context, address: String?, sender: String?, silent: Boolean = false) {
         if (!canPost(context)) return
         ensureChannel(context)
 
@@ -211,6 +213,7 @@ object Notifications {
             .setColor(ACCENT_COLOR)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setSilent(silent)
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion(context, null))
@@ -290,8 +293,8 @@ object Notifications {
      * says who it is from, and the summary is the line that stays visible when the group is
      * collapsed, so it is the wrong place to spell out who is texting.
      *
-     * It counts the inbox's unread messages, which is the same number the inbox badges show,
-     * so the shade and the app never contradict each other. That also means it can outlive the
+     * It counts the inbox's unread messages, muted threads aside, which is the number the inbox
+     * badges show, so the shade and the app never contradict each other. That also means it can outlive the
      * notifications under it — a reboot empties the shade but not the store — and when it does
      * it stands alone as a plain "you have unread messages", which is why it opens Echo when
      * tapped rather than only expanding a group.
@@ -305,8 +308,11 @@ object Notifications {
      * then have all been taken down on their own. Everything that is not a conversation — the
      * MMS notice, the "you replied" confirmation — stays outside the group entirely, so
      * nothing can take it with it.
+     *
+     * [posted] is a thread notification put up a moment ago, as its id and how many messages it
+     * shows: the shade cannot be trusted to know about it yet. See [standingCounts].
      */
-    fun refreshSummary(context: Context) {
+    fun refreshSummary(context: Context, posted: Pair<Int, Int>? = null) {
         if (!canPost(context)) return
         val manager = NotificationManagerCompat.from(context)
         // Locked, the store knows of no unread anything — and cancelling the summary would
@@ -315,10 +321,12 @@ object Notifications {
         val (messages, threadCount) = if (MessageStore.isOpen) {
             unreadInInbox(
                 MessageStore.conversations.value,
-                blocked = Blocklist.blocked.value + SystemBlocklist.keys.value
+                blocked = Blocklist.blocked.value + SystemBlocklist.keys.value,
+                archived = Archived.keys.value,
+                muted = Muted.keys.value
             )
         } else {
-            standingCounts(context)
+            standingCounts(context, posted)
         }
         if (threadCount == 0) {
             runCatching { manager.cancel(SUMMARY_ID) }
@@ -356,9 +364,18 @@ object Notifications {
      * wait in Spam, so counting the store put up a notification about a number whose block is a
      * promise that it gets none: the next unlock said "3 new messages" over an inbox that was
      * all caught up, and nothing in that inbox could clear it.
+     *
+     * Archived and muted threads are left out for the same reason. Neither can have a
+     * notification of its own standing under the summary, since doing either takes it down.
      */
-    internal fun unreadInInbox(conversations: List<Conversation>, blocked: Set<String>): Pair<Int, Int> {
-        val threads = Folders.of(conversations, blocked).inbox.filter { it.hasUnread }
+    internal fun unreadInInbox(
+        conversations: List<Conversation>,
+        blocked: Set<String>,
+        archived: Set<String> = emptySet(),
+        muted: Set<String> = emptySet()
+    ): Pair<Int, Int> {
+        val threads = Folders.of(conversations, blocked, archived).inbox
+            .filter { it.hasUnread && PhoneNumbers.key(it.title) !in muted }
         return threads.sumOf { it.unreadCount } to threads.size
     }
 
@@ -466,17 +483,30 @@ object Notifications {
      * message group, which is what the summary is a summary of — the picture-message notice
      * and the reply confirmation are deliberately outside it and are not conversations.
      */
-    private fun standingCounts(context: Context): Pair<Int, Int> {
-        val threads = activeNotifications(context)
+    private fun standingCounts(context: Context, posted: Pair<Int, Int>?): Pair<Int, Int> {
+        val standing = activeNotifications(context)
             .filter { it.id != SUMMARY_ID && NotificationCompat.getGroup(it.notification) == GROUP_KEY }
-        val messages = threads.sumOf { active ->
-            runCatching {
-                NotificationCompat.MessagingStyle
-                    .extractMessagingStyleFromNotification(active.notification)
-                    ?.messages?.size ?: 1
-            }.getOrDefault(1)
-        }
-        return messages to threads.size
+            .associate { active ->
+                active.id to runCatching {
+                    NotificationCompat.MessagingStyle
+                        .extractMessagingStyleFromNotification(active.notification)
+                        ?.messages?.size ?: 1
+                }.getOrDefault(1)
+            }
+        return countStanding(standing, posted)
+    }
+
+    /**
+     * [standing] with [posted] in it, whether or not the shade has caught up.
+     *
+     * Posting only queues a notification, and the list read back straight afterwards may not
+     * hold it. A text arriving on a locked phone with nothing else standing could then be
+     * counted as nothing at all, which cancels the summary, which takes down everything under
+     * it: the text's own notification was gone a millisecond after it appeared.
+     */
+    internal fun countStanding(standing: Map<Int, Int>, posted: Pair<Int, Int>?): Pair<Int, Int> {
+        val all = if (posted == null) standing else standing + posted
+        return all.values.sum() to all.size
     }
 
     /**

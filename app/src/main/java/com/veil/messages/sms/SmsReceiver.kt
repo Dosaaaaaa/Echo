@@ -4,9 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
-import com.veil.messages.data.Blocklist
 import com.veil.messages.data.Channel
 import com.veil.messages.data.MessageStore
+import com.veil.messages.data.Muted
 import com.veil.messages.data.NO_SUBSCRIPTION
 import com.veil.messages.data.SecureStore
 import com.veil.messages.debug.DebugTools
@@ -52,9 +52,10 @@ class SmsReceiver : BroadcastReceiver() {
         else
             action == Telephony.Sms.Intents.SMS_RECEIVED_ACTION
         // A blocked number's text has just been stored like any other, and waits in Spam. It
-        // only goes without announcing itself, which is the whole of what a block asks for.
+        // only goes without announcing itself, which is the whole of what a block asks for. A
+        // muted one does the same from the inbox.
         // The phone's own list needs no check here: the platform never delivers those.
-        if (shouldNotify && !Blocklist.isBlocked(sender)) {
+        if (shouldNotify && Muted.mayAnnounce(sender)) {
             // The subscription id travels on the notification so a reply from the shade goes
             // back out on the right line even with the archive locked, where there is no
             // thread to look it up in.
