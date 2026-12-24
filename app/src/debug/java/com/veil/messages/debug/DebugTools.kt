@@ -118,7 +118,13 @@ object DebugTools {
         // An ordinary back-and-forth, most recent in the inbox, ending on an unread reply.
         sms("+919900012345", "are we still on for tomorrow?", 4 * HOUR)
         sms("+919900012345", "yes — 7pm, same place", 3 * HOUR + 40 * MINUTE, incoming = false)
+        // Reactions, the way an iPhone and Google Messages write them. The last quotes something
+        // that was never said here, so it has to stay on screen as a text.
+        sms("+919900012345", "Liked “yes — 7pm, same place”", 3 * HOUR + 20 * MINUTE)
         sms("+919900012345", "perfect. i'll book it", 3 * HOUR + 10 * MINUTE)
+        sms("+919900012345", "you're the best", 2 * HOUR, incoming = false)
+        sms("+919900012345", "Reacted 🎉 to “you're the best”", 2 * HOUR - MINUTE)
+        sms("+919900012345", "Loved “the photo from Sunday”", HOUR)
         sms("+919900012345", "booked. table for four under my name", 12 * MINUTE)
 
         // The same person reaching us without a country code. conversationId() keys on the last

@@ -697,6 +697,10 @@ private fun AppRoot(
                         if (MessageStore.conversation(s.id) == null) pop()
                     },
                     onResend = { SmsSender.resend(activity, it) },
+                    // Not onSend, which would throw away a reply half-typed in the composer.
+                    onReact = { text ->
+                        if (convo != null) SmsSender.send(activity, convo.title, text, convo.replySubscriptionId)
+                    },
                     blockedBy = convo?.let { BlockedBy.of(it.title, echoBlocked, phoneBlocked) },
                     onBlock = { convo?.let { block(it.title) } },
                     onUnblock = { convo?.let { unblock(it.title) } },

@@ -65,6 +65,7 @@ import com.veil.messages.data.Channel
 import com.veil.messages.data.Conversation
 import com.veil.messages.data.Message
 import com.veil.messages.data.MsgStatus
+import com.veil.messages.data.PhoneNumbers
 import com.veil.messages.data.QuickReplies
 import com.veil.messages.data.ScheduledMessage
 import com.veil.messages.data.Trash
@@ -99,6 +100,8 @@ fun ChatScreen(
     onDeleteConversation: () -> Unit,
     onDeleteMessages: (Set<String>) -> Unit,
     onResend: (Message) -> Unit = {},
+    /** Sends a reaction, already written out as the text it goes as. */
+    onReact: (String) -> Unit = {},
     blockedBy: BlockedBy? = null,
     onBlock: () -> Unit = {},
     onUnblock: () -> Unit = {},
@@ -117,7 +120,11 @@ fun ChatScreen(
     onCancelScheduled: (ScheduledMessage) -> Unit = {},
     snackbar: SnackbarHostState = remember { SnackbarHostState() }
 ) {
-    val messages = conversation?.messages?.sortedBy { it.timestamp } ?: emptyList()
+    // Reactions arrive as texts of their own, and are drawn on the message they quote.
+    val thread = remember(conversation) {
+        readReactions(conversation?.messages?.sortedBy { it.timestamp }.orEmpty())
+    }
+    val messages = thread.shown
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -452,6 +459,7 @@ fun ChatScreen(
                         if (newDay) DayPill(msg.timestamp)
                         MessageBubble(
                             msg = msg,
+                            reactions = thread.on[msg.id],
                             firstOfGroup = firstOfGroup,
                             lastOfGroup = lastOfGroup,
                             selected = msg.id in selection,
@@ -549,6 +557,17 @@ fun ChatScreen(
             },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
+                    // Only where a text can go: a bank's name has no number to send one to.
+                    if (msg.incoming && conversation?.channel == Channel.SMS &&
+                        PhoneNumbers.digits(conversation.title).isNotEmpty() &&
+                        conversation.title.none { it.isLetter() }
+                    ) {
+                        ReactionPicker(thread.on[msg.id]?.yours) { tapback, remove ->
+                            onReact(reactionText(tapback, msg.body, remove))
+                            actionsFor = null
+                        }
+                        HorizontalDivider(color = Divider)
+                    }
                     if (msg.canResend) {
                         SheetItem(stringResource(R.string.msg_resend), Accent) {
                             resend(msg)
@@ -593,7 +612,9 @@ fun ChatScreen(
             text = { Text(pluralStringResource(R.plurals.delete_messages_body, ids.size, Trash.KEEP_DAYS)) },
             confirmButton = {
                 TextButton(onClick = {
-                    onDeleteMessages(ids)
+                    // Its reactions go with it. Left behind, they would turn back into texts
+                    // about something that is no longer there.
+                    onDeleteMessages(ids + ids.flatMap { thread.on[it]?.texts.orEmpty() })
                     pendingDelete = null
                     selection = emptySet()
                 }) {
@@ -674,6 +695,7 @@ private fun DayPill(timestamp: Long) {
 @Composable
 private fun MessageBubble(
     msg: Message,
+    reactions: Reactions?,
     firstOfGroup: Boolean,
     lastOfGroup: Boolean,
     selected: Boolean,
@@ -716,34 +738,46 @@ private fun MessageBubble(
                 .padding(start = 12.dp, end = 12.dp, top = if (firstOfGroup) 10.dp else 2.dp),
             horizontalAlignment = if (isOut) Alignment.End else Alignment.Start
         ) {
+            // The badge hangs off the corner nearer the middle of the thread, half over the edge.
+            val badge = reactions?.takeIf { it.theirs != null || it.yours != null }
             Box(
-                Modifier.widthIn(max = 300.dp)
-                    .then(
-                        if (isOut) Modifier.clip(shape).background(Brush.verticalGradient(SentFill))
-                        else Modifier.glass(shape, solid = MaterialTheme.colorScheme.surfaceVariant)
-                    )
-                    .pointerInput(tokens, selectionActive) {
-                        detectTapGestures(
-                            onTap = { onTap() },
-                            onLongPress = { onLongPress() },
-                            // Left out while selecting, so a tap that toggles a message
-                            // isn't held back waiting to see if a second one follows.
-                            onDoubleTap = if (selectionActive) null else { position ->
-                                val token = tokenAt(
-                                    layout, position, tokens,
-                                    BubblePadH.toPx(), BubblePadV.toPx()
-                                )
-                                if (token != null) onCopyToken(token) else onCopyBody()
-                            }
-                        )
-                    }
-                    .padding(horizontal = BubblePadH, vertical = BubblePadV)
+                Modifier.padding(bottom = if (badge != null) 13.dp else 0.dp),
+                contentAlignment = if (isOut) Alignment.TopEnd else Alignment.TopStart
             ) {
-                Text(
-                    body,
-                    fontSize = 16.sp,
-                    color = textColor,
-                    onTextLayout = { layout = it }
+                Box(
+                    Modifier.widthIn(max = 300.dp)
+                        .then(
+                            if (isOut) Modifier.clip(shape).background(Brush.verticalGradient(SentFill))
+                            else Modifier.glass(shape, solid = MaterialTheme.colorScheme.surfaceVariant)
+                        )
+                        .pointerInput(tokens, selectionActive) {
+                            detectTapGestures(
+                                onTap = { onTap() },
+                                onLongPress = { onLongPress() },
+                                // Left out while selecting, so a tap that toggles a message
+                                // isn't held back waiting to see if a second one follows.
+                                onDoubleTap = if (selectionActive) null else { position ->
+                                    val token = tokenAt(
+                                        layout, position, tokens,
+                                        BubblePadH.toPx(), BubblePadV.toPx()
+                                    )
+                                    if (token != null) onCopyToken(token) else onCopyBody()
+                                }
+                            )
+                        }
+                        .padding(horizontal = BubblePadH, vertical = BubblePadV)
+                ) {
+                    Text(
+                        body,
+                        fontSize = 16.sp,
+                        color = textColor,
+                        onTextLayout = { layout = it }
+                    )
+                }
+                if (badge != null) ReactionBadge(
+                    badge,
+                    Modifier.align(if (isOut) Alignment.BottomStart else Alignment.BottomEnd)
+                        .offset(x = if (isOut) (-6).dp else 6.dp, y = 13.dp)
                 )
             }
             // Time + delivery state only on the trailing bubble of a group, to avoid clutter.

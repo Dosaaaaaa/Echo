@@ -41,6 +41,13 @@ vanish; in Echo they stop interrupting you and are kept, quietly, where you can 
   readable at that moment, a waiting text is protected by your phone's own encryption and not by
   your Echo passcode, like a draft. Scheduled texts are not part of a backup.
 
+- **React to a message.** Hold a message someone sent you and pick a reaction. A text message
+  can't carry one, so they get a short text instead, such as *Liked "See you at 8"*, and it costs
+  what one text costs. In Echo it shows as a badge on the message. Reactions that iPhones and
+  Google Messages send you as texts show as badges too. If Echo can't tell which message one is
+  about, you see the text as it arrived. If two messages say the same thing, the badge goes on the
+  newer one.
+
 - **The newest message stays in view when the keyboard opens.** It used to slide behind it.
 
 - **A new look, in glass.** Panes you can see through lie over a slow, soft light, in dark and

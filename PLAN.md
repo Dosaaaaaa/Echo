@@ -1817,7 +1817,7 @@ session above, or delete it.
     browser holds `INTERNET`, Echo does not — after a sheet that shows the real host and warns
     on `xn--` punycode, raw IP addresses, `user@host` tricks, shorteners and plain `http`.
     Numbers go to `ACTION_DIAL`, addresses to `mailto:`.
-  - iPhone tapbacks shown as reactions: `Liked “…”`, `Loved “…”`, `Laughed at “…”`,
+  - _(Built on `feat/reactions`, 25 December 2026.)_ iPhone tapbacks shown as reactions: `Liked “…”`, `Loved “…”`, `Laughed at “…”`,
     `Emphasized “…”`, `Questioned “…”` and `Disliked “…”` become a badge on the quoted bubble.
     That fits S21's rule about reactions — it shows what arrived rather than faking what was
     sent.
@@ -1881,11 +1881,17 @@ session above, or delete it.
 
   _(found in the December 2026 audit)_
 
-- **Asked for with the glass, and not built.** Voice notes and reactions, with the
-  camera and mic buttons the composer gets once each of them works. Decided on
-  24 December 2026: a reaction goes out as a text, which overrides S21's note that one should stay
-  private, and voice notes may add `RECORD_AUDIO`. Voice notes and the camera wait for S14 and
-  S15, since both travel as MMS. Scheduled send, asked for with them, is built: see S18.
+- **Asked for with the glass, and not built.** Voice notes, with the camera and mic buttons the
+  composer gets once each of them works. Decided on 24 December 2026: voice notes may add
+  `RECORD_AUDIO`. They and the camera wait for S14 and S15, since both travel as MMS. Scheduled
+  send, asked for with them, is built: see S18.
+
+- **Reactions go out as texts**, decided on 24 December 2026, which overrides S21's note that one
+  should stay private. Built in `ui/Reactions.kt`. They are stored as the texts they are and read
+  into badges when a thread is drawn, so nothing was migrated and nothing can be lost to a
+  misreading: a text leaves the screen only when a badge has taken its place. Still open: the inbox
+  preview, notifications and unread counts treat one as the text it is, and a quote is matched by
+  its words, so of two identical messages the newer gets the badge.
 
 - **Picture messages from a blocked number are still announced.** S09 files a blocked number's
   texts into Spam without a notification, but `MmsReceiver` stores nothing yet, so skipping its
