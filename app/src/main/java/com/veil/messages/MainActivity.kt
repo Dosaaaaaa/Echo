@@ -36,7 +36,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.veil.messages.data.ArchiveKey
+import androidx.lifecycle.lifecycleScope
 import com.veil.messages.data.Backup
 import com.veil.messages.data.BlockedBy
 import com.veil.messages.data.Blocklist
@@ -425,11 +425,13 @@ private fun AppRoot(
                     // A refused change means the archive key would not re-wrap under the new
                     // passcode, so the old one is still the passcode. Staying in the flow is
                     // the only safe answer — see LockState.setPin.
-                    if (LockState.setPin(pin)) { rekeying = false; true } else false
+                    val changed = withContext(Dispatchers.IO) { LockState.setPin(pin) }
+                    if (changed) rekeying = false
+                    changed
                 } else if (hasPin) {
-                    LockState.verifyPin(pin)
+                    withContext(Dispatchers.IO) { LockState.verifyPin(pin) }
                 } else {
-                    LockState.setPin(pin)
+                    withContext(Dispatchers.IO) { LockState.setPin(pin) }
                 }
             },
             onBiometric = if (biometricEnabled) {
@@ -557,7 +559,7 @@ private fun AppRoot(
                     // so the question is only asked of an open archive: see keepsDraft.
                     onDraftChange = { text ->
                         val exists = MessageStore.conversation(s.id) != null
-                        if (keepsDraft(ArchiveKey.isOpen, exists)) Drafts.set(s.id, text)
+                        if (keepsDraft(MessageStore.isOpen, exists)) Drafts.set(s.id, text)
                         else Drafts.clear(s.id)
                     },
                     // If that was everything in it, the thread is gone — back out of it.
@@ -743,7 +745,9 @@ private fun showBiometricPrompt(activity: FragmentActivity) {
     val prompt = BiometricPrompt(activity, executor, object : BiometricPrompt.AuthenticationCallback() {
         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
             val authorised = result.cryptoObject?.cipher ?: return
-            if (BiometricKey.open(authorised)) LockState.unlock()
+            activity.lifecycleScope.launch(Dispatchers.IO) {
+                LockState.unlockWith { BiometricKey.open(authorised) }
+            }
         }
     })
     val info = BiometricPrompt.PromptInfo.Builder()

@@ -1568,7 +1568,8 @@ session above, or delete it.
   that removes the dependency, when there is a phone to confirm nothing else was using it.
   _(found in S08)_
 
-- **`verifyPin` still blocks the main thread, and now does more.** It was 210 000 PBKDF2 rounds
+- ~~**`verifyPin` still blocks the main thread, and now does more.**~~ — **fixed on
+  `fix/unlock-off-main-thread`.** It was 210 000 PBKDF2 rounds
   called straight from a Compose callback; it is now that plus unwrapping the key, a directory
   walk over every conversation record, and a spool drain. All of it correct, none of it on a
   background thread, and it is the slowest interaction in the app. Wants a busy state on the
@@ -1578,6 +1579,12 @@ session above, or delete it.
   trace was in `MessageStore.readAll`. Settled, the same unlock took 3 s. The real archive is
   that size, on a faster phone and a minified build, so it may never show there, but this should
   come before anything else is added to an unlock.
+  → The check and the reading run on a background thread, behind "Opening…". That put a gap
+  between the key opening and the messages being there, with texts arriving in it on the main
+  thread, so the store answers `MessageStore.isOpen` for itself and spools until it is ready.
+  `LockState.lock` does not wait, and wins whichever finishes last. Seen on an emulator with
+  8 375 messages: texts sent during the opening all filed, and a lock at five moments through it
+  held each time. The one-time move to records still runs on the main thread at launch.
 
 - **Vault is still entirely on `androidx.security`, and is not minified either.**
   `vault/src/main/java/com/veil/vault/data/SecureStore.kt` is the shape Echo's was before S08 —
@@ -1857,3 +1864,9 @@ session above, or delete it.
   at eleven points in the first launch, and at each of the first six file operations of the key
   re-wrap. 1.12 cannot export, so the real update still goes in without a backup behind it: make
   one the moment it opens, and keep it off the phone.
+  → **That rehearsal missed a bug that would have hit the real phone.** It had auto-lock on one
+  minute. On *Immediately*, the default, the first launch after the update locks before anyone
+  has typed, which drops a key the passcode does not hold yet, and Echo then opened on "No
+  messages yet" every time with the archive intact on disk. Reproduced on 24 December 2026 and
+  fixed in `LockState.verifyStoredHash`; the same update now opens on everything. **Nothing
+  built before that fix should go on the real phone.**

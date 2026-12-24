@@ -24,6 +24,12 @@ vanish; in Echo they stop interrupting you and are kept, quietly, where you can 
 - **Your blocks are part of your backups.** Restoring one brings your blocked numbers back with
   everything else, so Spam does not spill into your inbox on a new phone.
 
+### Changed
+
+- **Unlocking no longer freezes the screen.** On a long history, checking the passcode and
+  reading your messages can take a few seconds. Echo now says **Opening…** while it does, and
+  keeps receiving texts meanwhile.
+
 ### Privacy (unchanged)
 
 - No INTERNET permission, no Google services, no analytics, no cloud, no accounts.

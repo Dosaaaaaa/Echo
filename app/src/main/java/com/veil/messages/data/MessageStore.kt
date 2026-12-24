@@ -63,8 +63,20 @@ object MessageStore {
 
     private val lock = Any()
 
-    /** Guards against a second [load]. See the note there. */
+    /**
+     * Whether what is in memory is the archive. Only ever changed under [lock].
+     *
+     * Not the same question as whether the key is open. An unlock opens the key first and then
+     * spends a second or more reading, on a background thread, while the main thread carries on
+     * delivering texts. A text filed in that gap would land in an empty store, start its thread
+     * again with one message in it, and write that over the record holding the whole history.
+     * So everything that changes the archive asks [isOpen], and what arrives early is spooled.
+     */
+    @Volatile
     private var loaded = false
+
+    /** Whether the archive is here to be read and written: its key open, and its threads loaded. */
+    val isOpen: Boolean get() = loaded && ArchiveKey.isOpen
 
     /**
      * Whether writes go to [SecureStore.records] or back to the old single blob. False until
@@ -73,8 +85,10 @@ object MessageStore {
     private var writesRecords = false
 
     /**
-     * Reads the archive into memory. Called from `VeilApp.onCreate`, which the platform runs
-     * before any activity or receiver in the process, and defensively from each of those.
+     * Reads the archive into memory on a phone with no passcode in front of it. Called from
+     * `VeilApp.onCreate`, which the platform runs before any activity or receiver in the
+     * process, and defensively from each of those. Behind a passcode this does nothing:
+     * [onUnlocked] is the only way in, or a receiver could start a second read beside it.
      *
      * **Only the first call does anything.** Every receiver used to re-read the whole store
      * from disk on every broadcast, overwriting the in-memory state that the UI and the other
@@ -98,35 +112,38 @@ object MessageStore {
      */
     fun load() {
         synchronized(lock) {
-            if (loaded) return
-            // A locked archive has no key to read with. This is not an error and nothing is
-            // marked done: [onUnlocked] calls back here the moment the passcode arrives.
-            if (!SecureStore.records.isOpen) return
+            if (loaded || ArchiveKey.isProtected() || !ArchiveKey.isOpen) return
+            _conversations.value = readArchive()
             loaded = true
-
-            if (SecureStore.getString(SCHEMA_KEY) == SCHEMA_RECORDS) {
-                writesRecords = true
-                _conversations.value = readAll(SecureStore.records)
-                return
-            }
-
-            val legacy = SecureStore.getString(LEGACY_KEY)
-            if (legacy == null) {
-                // A fresh install, or one whose records survived but whose marker did not.
-                writesRecords = true
-                _conversations.value = readAll(SecureStore.records)
-                SecureStore.putString(SCHEMA_KEY, SCHEMA_RECORDS)
-                return
-            }
-
-            val migration = migrate(legacy, SecureStore.records)
-            _conversations.value = migration.conversations
-            if (migration.recordsAuthoritative) {
-                writesRecords = true
-                SecureStore.putString(SCHEMA_KEY, SCHEMA_RECORDS)
-            }
-            if (migration.legacyCanBeDropped) SecureStore.remove(LEGACY_KEY)
         }
+    }
+
+    /**
+     * The archive as it is on disk, migrating it first if it is still in the old shape.
+     *
+     * Slow, and safe to run without [lock]: nothing writes to the archive until [loaded].
+     */
+    private fun readArchive(): List<Conversation> {
+        if (SecureStore.getString(SCHEMA_KEY) == SCHEMA_RECORDS) {
+            writesRecords = true
+            return readAll(SecureStore.records)
+        }
+
+        val legacy = SecureStore.getString(LEGACY_KEY)
+        if (legacy == null) {
+            // A fresh install, or one whose records survived but whose marker did not.
+            writesRecords = true
+            SecureStore.putString(SCHEMA_KEY, SCHEMA_RECORDS)
+            return readAll(SecureStore.records)
+        }
+
+        val migration = migrate(legacy, SecureStore.records)
+        if (migration.recordsAuthoritative) {
+            writesRecords = true
+            SecureStore.putString(SCHEMA_KEY, SCHEMA_RECORDS)
+        }
+        if (migration.legacyCanBeDropped) SecureStore.remove(LEGACY_KEY)
+        return migration.conversations
     }
 
     /**
@@ -136,35 +153,53 @@ object MessageStore {
      *
      * The replay is idempotent — a text lands through the same duplicate check the importer
      * and the backup restore use — so a drain interrupted half way costs a repeat and nothing
-     * else. Returns what it applied, for the caller that has to refresh the shade afterwards.
+     * else.
+     *
+     * Runs on a background thread, and holds [lock] only once the reading is done, so that a
+     * text or a lock arriving meanwhile waits for neither. Returns false if Echo was locked
+     * again before it finished, in which case nothing it read is kept.
+     *
+     * Draining under the lock is what closes the gap at the end: a text either reached the
+     * queue before this and is filed by it, or finds the archive open and files itself.
      */
-    fun onUnlocked(): Spool.Drained {
-        load()
-        // Before the drain, so that a delivery report for a deleted message finds it.
-        Trash.load()
-        val drained = SpoolKeys.opener()
-            ?.let { opener -> SecureStore.spool.drain(opener, ::replay) }
-            ?: Spool.Drained(0, 0)
-        // After the drain, never before: making a new keypair here would orphan any entry
-        // still sealed to the old one.
-        SpoolKeys.ensure()
-        return drained
+    fun onUnlocked(): Boolean {
+        val keys = ArchiveKey.keys() ?: return false
+        val read = if (loaded) null else readArchive()
+        synchronized(lock) {
+            if (ArchiveKey.keys() !== keys) return false
+            if (!loaded) {
+                _conversations.value = read ?: return false
+                loaded = true
+            }
+            // Before the drain, so that a delivery report for a deleted message finds it.
+            Trash.load()
+            SpoolKeys.opener()?.let { opener -> SecureStore.spool.drain(opener, ::replay) }
+            // After the drain, never before: making a new keypair here would orphan any entry
+            // still sealed to the old one.
+            SpoolKeys.ensure()
+            return true
+        }
     }
 
     /**
-     * Drops the archive from memory when the app locks.
+     * Closes the archive: the key and everything it opened, in one step.
      *
-     * The key going away is what protects the disk; this is what protects the process. Holding
-     * eight thousand decrypted messages in a heap that outlives the lock screen would make the
-     * passcode a formality for anyone able to read the process — and the whole store is read
-     * back from the records in a few milliseconds at the next unlock anyway.
+     * The key going away is what protects the disk; dropping the threads is what protects the
+     * process. Holding eight thousand decrypted messages in a heap that outlives the lock screen
+     * would make the passcode a formality for anyone able to read the process — and the whole
+     * store is read back at the next unlock anyway.
+     *
+     * One step under [lock], because each half alone is a trap for a text being filed at that
+     * moment: an open key over an emptied store writes over a thread's history, and a closed key
+     * under a full one drops the text.
      */
     fun onLocked() {
         synchronized(lock) {
+            ArchiveKey.lock()
             loaded = false
             _conversations.value = emptyList()
+            Trash.onLocked()
         }
-        Trash.onLocked()
     }
 
     /**
@@ -345,7 +380,7 @@ object MessageStore {
     private fun persist(changed: Collection<Conversation>) {
         // A closed archive has no key and, more to the point, no conversations in memory —
         // writing the blob path from here would put an empty archive over a full one.
-        if (!ArchiveKey.isOpen) { persistFailed = true; return }
+        if (!isOpen) { persistFailed = true; return }
         if (!writesRecords) {
             runCatching {
                 SecureStore.putString(
@@ -371,7 +406,7 @@ object MessageStore {
 
     /** Removes a conversation's record. The blob path has nothing to remove — it rewrites. */
     private fun forget(conversationId: String) {
-        if (!ArchiveKey.isOpen) { persistFailed = true; return }
+        if (!isOpen) { persistFailed = true; return }
         if (!writesRecords) {
             persist(emptyList())
             return
@@ -405,14 +440,16 @@ object MessageStore {
         timestamp: Long,
         subscriptionId: Int = NO_SUBSCRIPTION
     ) {
-        if (!ArchiveKey.isOpen) {
-            spool(PendingOp.Incoming(channel, address, body, timestamp, subscriptionId))
-            return
+        synchronized(lock) {
+            if (!isOpen) {
+                spool(PendingOp.Incoming(channel, address, body, timestamp, subscriptionId))
+                return
+            }
+            append(
+                channel, address, body, timestamp,
+                incoming = true, status = MsgStatus.NONE, read = false, subscriptionId = subscriptionId
+            )
         }
-        append(
-            channel, address, body, timestamp,
-            incoming = true, status = MsgStatus.NONE, read = false, subscriptionId = subscriptionId
-        )
     }
 
     /** Records an outgoing message into an existing thread. Returns the new message id. */
@@ -437,15 +474,17 @@ object MessageStore {
         subscriptionId: Int = NO_SUBSCRIPTION
     ): String {
         val now = System.currentTimeMillis()
-        if (!ArchiveKey.isOpen) {
-            val id = UUID.randomUUID().toString()
-            spool(PendingOp.Outgoing(id, channel, address, body, now, status, subscriptionId))
-            return id
+        synchronized(lock) {
+            if (!isOpen) {
+                val id = UUID.randomUUID().toString()
+                spool(PendingOp.Outgoing(id, channel, address, body, now, status, subscriptionId))
+                return id
+            }
+            return append(
+                channel, address, body, now,
+                incoming = false, status = status, subscriptionId = subscriptionId
+            )
         }
-        return append(
-            channel, address, body, now,
-            incoming = false, status = status, subscriptionId = subscriptionId
-        )
     }
 
     /** The message with this id, wherever it lives. Used by the send pipeline to retry one. */
@@ -461,6 +500,8 @@ object MessageStore {
      */
     fun importBatch(items: List<ImportItem>): Int {
         synchronized(lock) {
+            // An import can outlast the unlock it was started under. It is run again by hand.
+            if (!isOpen) return 0
             val result = mergeImports(_conversations.value, items)
             if (result.added > 0) {
                 _conversations.value = result.conversations
@@ -623,11 +664,13 @@ object MessageStore {
         // A delivery report can land minutes later, in a cold process, with the phone locked —
         // which is the normal case, not the unusual one. Queued, it reaches the message at the
         // next unlock; nextStatus still refuses to walk anything backwards when it does.
-        if (!ArchiveKey.isOpen) {
-            spool(PendingOp.Status(messageId, reported, System.currentTimeMillis()))
-            return
+        synchronized(lock) {
+            if (!isOpen) {
+                spool(PendingOp.Status(messageId, reported, System.currentTimeMillis()))
+                return
+            }
+            applyStatus(messageId, reported)
         }
-        applyStatus(messageId, reported)
     }
 
     /** [advanceStatus] with the queueing decision already made. Also the replay path. */
@@ -699,10 +742,12 @@ object MessageStore {
      */
     fun markReadForAddress(channel: Channel, address: String): Boolean {
         // Mark as read is a shade button, so this runs locked more often than not.
-        if (!ArchiveKey.isOpen) {
-            return spool(PendingOp.MarkRead(channel, address, System.currentTimeMillis()))
+        synchronized(lock) {
+            if (!isOpen) {
+                return spool(PendingOp.MarkRead(channel, address, System.currentTimeMillis()))
+            }
+            return applyMarkRead(channel, address)
         }
-        return applyMarkRead(channel, address)
     }
 
     /** [markReadForAddress] with the queueing decision already made. Also the replay path. */

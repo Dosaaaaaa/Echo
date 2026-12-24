@@ -33,12 +33,14 @@ import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.SecondaryText
 import com.veil.messages.ui.theme.iMessageBlue
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val PIN_LEN = 6
 
 /**
  * The locker UI. When [hasPin] is false it runs a two-step "create PIN" flow;
- * otherwise it asks for the existing PIN. [onPinEntered] returns true to accept.
+ * otherwise it asks for the existing PIN. [onPinEntered] returns true to accept, and may take
+ * seconds over it: checking the passcode is slow on purpose, and opening reads every message.
  *
  * Since S07 a refusal from [onPinEntered] can mean one of two different things, and the screen
  * has to say which: a passcode that was checked and is wrong, or one that could not be checked
@@ -47,7 +49,7 @@ private const val PIN_LEN = 6
 @Composable
 fun LockScreen(
     hasPin: Boolean,
-    onPinEntered: (String) -> Boolean,
+    onPinEntered: suspend (String) -> Boolean,
     onBiometric: (() -> Unit)?
 ) {
     val context = LocalContext.current
@@ -55,6 +57,11 @@ fun LockScreen(
     var firstPin by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val damaged by LockState.damaged.collectAsState()
+    val opening by LockState.opening.collectAsState()
+    // Set at the sixth digit, before the work behind [opening] has had a chance to start.
+    var submitting by remember { mutableStateOf(false) }
+    val busy = opening || submitting
+    val scope = rememberCoroutineScope()
 
     // Passcode attempt throttling: when locked out, block input and count down.
     val lockoutUntil by LockState.lockoutUntil.collectAsState()
@@ -71,12 +78,13 @@ fun LockScreen(
     LaunchedEffect(lockedOut) { if (lockedOut) entry = "" }
 
     val title = when {
+        busy -> stringResource(R.string.lock_title_opening)
         hasPin -> stringResource(R.string.lock_title_enter)
         firstPin == null -> stringResource(R.string.lock_title_create)
         else -> stringResource(R.string.lock_title_confirm)
     }
 
-    fun submit(pin: String) {
+    suspend fun submit(pin: String) {
         if (hasPin) {
             if (!onPinEntered(pin)) {
                 entry = ""
@@ -101,11 +109,18 @@ fun LockScreen(
     }
 
     fun onDigit(d: String) {
-        if (lockedOut) return
+        if (lockedOut || busy) return
         if (entry.length >= PIN_LEN) return
         error = null
         entry += d
-        if (entry.length == PIN_LEN) submit(entry)
+        if (entry.length == PIN_LEN) {
+            submitting = true
+            scope.launch {
+                try { submit(entry) } finally { submitting = false }
+                // Accepted, and still here: Echo was locked again before it finished opening.
+                if (entry.length == PIN_LEN && !LockState.opening.value) entry = ""
+            }
+        }
     }
 
     val statusMsg = when {
@@ -115,7 +130,7 @@ fun LockScreen(
         damaged && hasPin -> stringResource(R.string.lock_damaged)
         else -> error
     }
-    val onBackspace = { entry = entry.dropLast(1); error = null }
+    val onBackspace = { if (!busy) { entry = entry.dropLast(1); error = null } }
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()
@@ -155,7 +170,7 @@ fun LockScreen(
                     keySize = keySize, hGap = 16.dp, vGap = vGap,
                     showBiometric = hasPin && onBiometric != null,
                     showBackspace = entry.isNotEmpty(),
-                    onDigit = ::onDigit, onBiometric = { onBiometric?.invoke() }, onBackspace = onBackspace
+                    onDigit = ::onDigit, onBiometric = { if (!busy) onBiometric?.invoke() }, onBackspace = onBackspace
                 )
             }
         } else {
@@ -188,7 +203,7 @@ fun LockScreen(
                     keySize = keySize, hGap = if (short) 20.dp else 24.dp, vGap = vGap,
                     showBiometric = hasPin && onBiometric != null,
                     showBackspace = entry.isNotEmpty(),
-                    onDigit = ::onDigit, onBiometric = { onBiometric?.invoke() }, onBackspace = onBackspace
+                    onDigit = ::onDigit, onBiometric = { if (!busy) onBiometric?.invoke() }, onBackspace = onBackspace
                 )
             }
         }

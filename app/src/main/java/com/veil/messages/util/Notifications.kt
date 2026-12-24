@@ -15,7 +15,6 @@ import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.veil.messages.R
-import com.veil.messages.data.ArchiveKey
 import com.veil.messages.data.Blocklist
 import com.veil.messages.data.Channel
 import com.veil.messages.data.Conversation
@@ -170,7 +169,7 @@ object Notifications {
         body: String,
         subscriptionId: Int = NO_SUBSCRIPTION
     ) {
-        val lines = if (ArchiveKey.isOpen) {
+        val lines = if (MessageStore.isOpen) {
             val stored = MessageStore.conversation(MessageStore.conversationId(Channel.SMS, address))
             shadeMessages(stored?.messages.orEmpty()).map { it.body to it.timestamp }
         } else {
@@ -259,7 +258,7 @@ object Notifications {
      * having read the text it came in.
      */
     fun showCodeCopied(context: Context, address: String, sender: String) {
-        val lines = if (ArchiveKey.isOpen) {
+        val lines = if (MessageStore.isOpen) {
             val stored = MessageStore.conversation(MessageStore.conversationId(Channel.SMS, address))
             shadeMessages(stored?.messages.orEmpty()).map { it.body to it.timestamp }
         } else {
@@ -313,7 +312,7 @@ object Notifications {
         // Locked, the store knows of no unread anything — and cancelling the summary would
         // take every thread notification under it down with it, which is the rule this
         // function's comment calls load-bearing. The shade counts itself instead.
-        val (messages, threadCount) = if (ArchiveKey.isOpen) {
+        val (messages, threadCount) = if (MessageStore.isOpen) {
             unreadInInbox(
                 MessageStore.conversations.value,
                 blocked = Blocklist.blocked.value + SystemBlocklist.keys.value

@@ -45,6 +45,8 @@
     <string name="lock_title_enter">Enter Passcode</string>
     <string name="lock_title_create">Create Passcode</string>
     <string name="lock_title_confirm">Confirm Passcode</string>
+    <!-- While the passcode is checked and the messages are read. Seconds, on a long history. -->
+    <string name="lock_title_opening">Opening…</string>
     <string name="lock_wrong">Incorrect passcode</string>
     <!-- 1: how many guesses are left before the cooldown starts. -->
     <plurals name="lock_wrong_with_tries">

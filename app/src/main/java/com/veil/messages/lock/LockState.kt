@@ -87,6 +87,25 @@ object LockState {
     private val _damaged = MutableStateFlow(false)
     val damaged: StateFlow<Boolean> = _damaged.asStateFlow()
 
+    /**
+     * True while a passcode or a fingerprint is being checked and the archive read, which on a
+     * long history is seconds. Here rather than on the lock screen, because the screen can be
+     * recreated half way through and must come back knowing.
+     */
+    private val _opening = MutableStateFlow(false)
+    val opening: StateFlow<Boolean> = _opening.asStateFlow()
+
+    /** One way in at a time. [lock] never waits for it. */
+    private val entry = Any()
+
+    /** Makes "locked" and "the archive is closed" change together. */
+    private val gate = Any()
+
+    private inline fun <T> opening(work: () -> T): T = synchronized(entry) {
+        _opening.value = true
+        try { work() } finally { _opening.value = false }
+    }
+
     private var backgroundedAt = 0L
 
     /**
@@ -113,18 +132,29 @@ object LockState {
      * its heap would be doing the older, weaker thing under a new name.
      */
     fun lock() {
-        _locked.value = true
-        MessageStore.onLocked()
-        ArchiveKey.lock()
+        synchronized(gate) {
+            _locked.value = true
+            MessageStore.onLocked()
+        }
     }
 
     /**
-     * Opens the app. Only called once the archive itself is open — by [verifyPin], or by the
-     * biometric path in `MainActivity` after [BiometricKey] has handed the keys back.
+     * Reads the archive, whose key has just been opened, and then shows the app. In that order:
+     * the other way round is an inbox saying "No messages yet" for as long as the reading takes.
+     *
+     * Echo can be locked again while this is running. The lock wins, whichever finishes last.
      */
-    fun unlock() {
-        _locked.value = false
-        MessageStore.onUnlocked()
+    private fun unlock() {
+        val read = MessageStore.onUnlocked()
+        synchronized(gate) { if (read && ArchiveKey.isOpen) _locked.value = false }
+    }
+
+    /**
+     * Opens the app with something other than a passcode. [openKey] opens the archive's key and
+     * says whether it did. Call off the main thread, like [verifyPin].
+     */
+    fun unlockWith(openKey: () -> Boolean): Boolean = opening {
+        openKey().also { if (it) unlock() }
     }
 
     /** Reloads throttle state from storage. Call once after [SecureStore] is ready. */
@@ -197,8 +227,12 @@ object LockState {
      * phone whose archive could not be wrapped is still set, in the shape Echo used before this
      * session: refusing to let someone lock their phone because a write failed would be the
      * wrong trade, and the archive is no worse off than it was a moment earlier.
+     *
+     * Slow; call off the main thread.
      */
-    fun setPin(pin: String): Boolean {
+    fun setPin(pin: String): Boolean = opening { applyPin(pin) }
+
+    private fun applyPin(pin: String): Boolean {
         val salt = ByteArray(SALT_BYTES).also { SecureRandom().nextBytes(it) }
         val master = pbkdf2(pin, salt)
 
@@ -233,11 +267,15 @@ object LockState {
      *    else is consulted.
      *  - **Not yet**: the stored hash is checked, exactly as before — including recognising a
      *    passcode saved by a build older than the strong KDF. A correct passcode then runs the
-     *    one-shot migration through [setPin], which wraps the data key, proves it opens, and
+     *    one-shot migration through [applyPin], which wraps the data key, proves it opens, and
      *    deletes the Keystore-held copy. Same shape as the legacy re-hash it replaces: the
      *    upgrade happens at the one moment the passcode is known.
+     *
+     * Slow; call off the main thread.
      */
-    fun verifyPin(pin: String): Boolean {
+    fun verifyPin(pin: String): Boolean = opening { check(pin) }
+
+    private fun check(pin: String): Boolean {
         // Refuse while a cooldown is in effect.
         if (System.currentTimeMillis() < _lockoutUntil.value) return false
 
@@ -273,8 +311,14 @@ object LockState {
         if (!MessageDigest.isEqual(candidate, stored)) return false
 
         _damaged.value = false
-        // setPin unlocks on success, in either of its branches.
-        if (!setPin(pin)) unlock()
+        // Auto-lock may have closed the key already: set to *Immediately*, it does so on the way
+        // into the very first launch after the update, before anyone has typed anything. The
+        // passcode does not hold the key yet, so it cannot bring it back either, and Echo opened
+        // on an empty inbox every time while the whole archive sat on disk behind it. Until
+        // applyPin has moved the key it is still where it always was.
+        if (!ArchiveKey.isOpen) ArchiveKey.openIfUnprotected()
+        // applyPin unlocks on success, in either of its branches.
+        if (!applyPin(pin)) unlock()
         return true
     }
 

@@ -164,4 +164,26 @@ class SpoolReplayTest {
         MessageStore.onLocked()
         assertEquals(0, MessageStore.conversations.value.size)
     }
+
+    // --- The gap between the key and the messages -----------------------------------------
+
+    @Test
+    fun `an open key is not an open archive until the messages have been read`() {
+        // Reading a long history takes seconds, on another thread. Anything that wrote in that
+        // gap would start threads again from nothing, over records holding years of them.
+        ArchiveKey.openWith(ArchiveKey.encodeKeys(ArchiveKey.Keys(RecordStore.newKey(), RecordStore.newNameSalt())))
+        assertTrue(ArchiveKey.isOpen)
+        assertFalse(MessageStore.isOpen)
+        assertEquals(0, MessageStore.importBatch(listOf(ImportItem(Channel.SMS, alice, "hello", 1_000L, true))))
+        assertTrue(MessageStore.conversations.value.isEmpty())
+    }
+
+    @Test
+    fun `closing the archive takes the key with it`() {
+        ArchiveKey.openWith(ArchiveKey.encodeKeys(ArchiveKey.Keys(RecordStore.newKey(), RecordStore.newNameSalt())))
+        MessageStore.replay(incoming("hello", 1_000L))
+        MessageStore.onLocked()
+        assertFalse(ArchiveKey.isOpen)
+        assertTrue(MessageStore.conversations.value.isEmpty())
+    }
 }
