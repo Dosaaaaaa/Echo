@@ -1333,13 +1333,17 @@ Ledger §I and §II.
 
 Ledger §III.
 
-- [ ] Date separators when the day changes between bubbles. `Format.stamp` has the
+- [x] Date separators when the day changes between bubbles. `Format.stamp` has the
       shape of the logic already.
-- [ ] Search within a thread, with jump-to-match.
-- [ ] Forward a message (single and multi-select) into a pre-filled composer.
-- [ ] Message details: exact timestamp, segment count, SIM, delivery time.
-- [ ] Jump to first unread on open; scroll-to-bottom button.
-- [ ] Unread filter chip under the inbox search field.
+- [x] Search within a thread, with jump-to-match.
+- [x] Forward a message (single and multi-select) into a pre-filled composer.
+- [x] Message details: exact timestamp, segment count, SIM, delivery time.
+      → The SIM is Android's subscription number, not its slot or carrier, which would take
+      `READ_PHONE_STATE`. Delivery time is a new field on `Message`, 0 on everything older.
+- [x] Jump to first unread on open; scroll-to-bottom button.
+- [x] Unread filter chip under the inbox search field.
+      → All of it seen on an emulator on 25 December 2026. Not seen on the phone. A new text no
+      longer pulls the thread down while someone is reading further up.
 
 > **Ship `v1.15-echo` here.**
 

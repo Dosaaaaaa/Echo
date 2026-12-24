@@ -697,6 +697,7 @@ private fun AppRoot(
                         if (MessageStore.conversation(s.id) == null) pop()
                     },
                     onResend = { SmsSender.resend(activity, it) },
+                    onForward = { push(Screen.NewMessage(body = it)) },
                     // Not onSend, which would throw away a reply half-typed in the composer.
                     onReact = { text ->
                         if (convo != null) SmsSender.send(activity, convo.title, text, convo.replySubscriptionId)

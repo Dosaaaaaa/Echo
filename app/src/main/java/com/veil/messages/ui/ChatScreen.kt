@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Block
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -102,6 +104,7 @@ fun ChatScreen(
     onResend: (Message) -> Unit = {},
     /** Sends a reaction, already written out as the text it goes as. */
     onReact: (String) -> Unit = {},
+    onForward: (String) -> Unit = {},
     blockedBy: BlockedBy? = null,
     onBlock: () -> Unit = {},
     onUnblock: () -> Unit = {},
@@ -145,6 +148,18 @@ fun ChatScreen(
     var pendingDelete by remember { mutableStateOf<Set<String>?>(null) }
     var selection by remember { mutableStateOf(emptySet<String>()) }
     val selecting = selection.isNotEmpty()
+    var detailsFor by remember { mutableStateOf<Message?>(null) }
+
+    // Opening a thread marks it read a moment later, so what was new has to be noted first.
+    val firstUnread = remember(conversation?.id) { messages.firstOrNull { it.incoming && !it.read }?.id }
+
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    // Counted from the newest match, so that a text arriving mid-search does not lose the place.
+    var foundAt by remember(query) { mutableIntStateOf(0) }
+    val found = remember(messages, query, searching) { if (searching) findIn(messages, query) else emptyList() }
+    val foundRow = found.getOrNull(found.size - 1 - foundAt)
+    fun closeSearch() { searching = false; query = "" }
 
     // Dragging the thread right-to-left uncovers every message's timestamp in the gutter that
     // opens on the right; it springs back on release. Held as plain state the drag writes
@@ -192,6 +207,7 @@ fun ChatScreen(
     }
 
     // Back leaves the selection before it leaves the thread.
+    BackHandler(enabled = searching) { closeSearch() }
     BackHandler(enabled = selecting) { selection = emptySet() }
 
     GlassScaffold(
@@ -227,10 +243,21 @@ fun ChatScreen(
                         }) {
                             Icon(Icons.Filled.ContentCopy, "Copy selected", tint = Accent)
                         }
+                        IconButton(onClick = {
+                            onForward(messages.filter { it.id in selection }.joinToString("\n") { it.body })
+                            selection = emptySet()
+                        }) {
+                            Icon(Icons.AutoMirrored.Filled.Forward, stringResource(R.string.forward_selected), tint = Accent)
+                        }
                         IconButton(onClick = { pendingDelete = selection }) {
                             Icon(Icons.Filled.Delete, "Delete selected", tint = DangerRed)
                         }
                     }
+                } else if (searching) {
+                    ThreadSearchBar(
+                        query, { query = it }, at = foundAt, found = found.size,
+                        onOlder = { foundAt++ }, onNewer = { foundAt-- }, onClose = { closeSearch() }
+                    )
                 } else {
                     Row(
                         Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
@@ -268,6 +295,11 @@ fun ChatScreen(
                                     Icon(Icons.Filled.MoreVert, "More", tint = Accent)
                                 }
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.thread_search)) },
+                                        leadingIcon = { Icon(Icons.Filled.Search, null, tint = Accent) },
+                                        onClick = { menuOpen = false; searching = true }
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Select messages") },
                                         leadingIcon = { Icon(Icons.Filled.ContentCopy, null, tint = Accent) },
@@ -419,11 +451,19 @@ fun ChatScreen(
         val foot = with(LocalDensity.current) { padding.calculateBottomPadding().toPx() }
         var shownRows by remember { mutableIntStateOf(0) }
         var shownFoot by remember { mutableFloatStateOf(foot) }
+        // While searching, the match on show is what stays in view, whatever the keyboard does.
+        LaunchedEffect(foundRow, foot) { foundRow?.let { listState.scrollToItem(it) } }
         LaunchedEffect(rows, foot) {
-            if (rows != shownRows) {
-                if (rows > 0) listState.animateScrollToItem(rows - 1)
+            if (shownRows == 0 && rows > 0) {
+                // Straight there: gliding down a year of messages is a wait, not a transition.
+                listState.scrollToItem(openingRow(messages, firstUnread, rows))
                 shownRows = rows
-            } else if (foot > shownFoot) listState.scrollBy(foot - shownFoot)
+            } else if (rows != shownRows) {
+                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                val own = scheduled.isNotEmpty() || messages.lastOrNull()?.incoming == false
+                if (rows > shownRows && followsNewRow(lastVisible, shownRows, own)) listState.animateScrollToItem(rows - 1)
+                shownRows = rows
+            } else if (foot > shownFoot && !searching) listState.scrollBy(foot - shownFoot)
             shownFoot = foot
         }
         Box(
@@ -457,12 +497,13 @@ fun ChatScreen(
                     // One item, not two: the thread is scrolled to by a message's index.
                     Column(Modifier.animateItem()) {
                         if (newDay) DayPill(msg.timestamp)
+                        if (msg.id == firstUnread) NewMessagesLine()
                         MessageBubble(
                             msg = msg,
                             reactions = thread.on[msg.id],
                             firstOfGroup = firstOfGroup,
                             lastOfGroup = lastOfGroup,
-                            selected = msg.id in selection,
+                            selected = msg.id in selection || i == foundRow,
                             selectionActive = selecting,
                             revealPx = { reveal },
                             maxRevealPx = maxRevealPx,
@@ -488,6 +529,14 @@ fun ChatScreen(
                     )
                 }
             }
+            val farFromEnd by remember(rows) {
+                derivedStateOf { (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: rows) < rows - 3 }
+            }
+            if (farFromEnd) ToNewestButton(
+                onClick = { scope.launch { listState.scrollToItem(rows - 1) } },
+                modifier = Modifier.align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = padding.calculateBottomPadding() + 8.dp)
+            )
         }
     }
 
@@ -589,6 +638,16 @@ fun ChatScreen(
                         }
                     }
                     HorizontalDivider(color = Divider)
+                    SheetItem(stringResource(R.string.forward_message)) {
+                        onForward(msg.body)
+                        actionsFor = null
+                    }
+                    HorizontalDivider(color = Divider)
+                    SheetItem(stringResource(R.string.details_title)) {
+                        detailsFor = msg
+                        actionsFor = null
+                    }
+                    HorizontalDivider(color = Divider)
                     SheetItem("Select messages") {
                         selection = setOf(msg.id)
                         actionsFor = null
@@ -604,6 +663,8 @@ fun ChatScreen(
             dismissButton = { TextButton(onClick = { actionsFor = null }) { Text("Cancel") } }
         )
     }
+
+    detailsFor?.let { MessageDetailsDialog(it) { detailsFor = null } }
 
     pendingDelete?.let { ids ->
         AlertDialog(

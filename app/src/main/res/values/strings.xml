@@ -268,4 +268,31 @@
     <string name="reaction_take_back">Take back %1$s</string>
     <string name="reaction_explained">Reacting sends them a text, such as: Liked \"See you at 8\"</string>
     <string name="reaction_explained_again">Changing or taking back a reaction sends another text.</string>
+
+    <!-- Inside a conversation. -->
+    <string name="thread_search">Search in conversation</string>
+    <string name="thread_search_hint">Search messages</string>
+    <string name="thread_search_close">Close search</string>
+    <string name="thread_search_none">None</string>
+    <!-- Which match is on screen, and how many there are: 2 of 5. -->
+    <string name="thread_search_count">%1$d of %2$d</string>
+    <string name="thread_search_older">Older match</string>
+    <string name="thread_search_newer">Newer match</string>
+    <string name="thread_to_newest">Go to the newest message</string>
+    <string name="thread_new_messages">New messages</string>
+    <string name="forward_message">Forward</string>
+    <string name="forward_selected">Forward selected</string>
+    <string name="details_title">Message details</string>
+    <string name="details_received">Received</string>
+    <string name="details_sent">Sent</string>
+    <string name="details_delivered">Delivered</string>
+    <string name="details_no_report">No report yet. Not every network sends one.</string>
+    <string name="details_size">Length</string>
+    <plurals name="details_parts">
+        <item quantity="one">%d text</item>
+        <item quantity="other">%d texts, joined into one message</item>
+    </plurals>
+    <string name="details_sim">SIM</string>
+    <string name="details_sim_id">Number %1$d on this phone</string>
+    <string name="inbox_unread_only">Unread</string>
 </resources>

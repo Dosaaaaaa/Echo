@@ -44,6 +44,10 @@ object Format {
 
     fun fullTime(ms: Long): String = if (ms <= 0) "" else time.format(Date(ms))
 
+    /** To the second, for the one place that is asked exactly when. */
+    fun exact(ms: Long): String =
+        if (ms <= 0) "" else SimpleDateFormat("EEE, d MMM yyyy, h:mm:ss a", Locale.getDefault()).format(Date(ms))
+
     fun channelLabel(channel: Channel): String = when (channel) {
         Channel.SMS -> "SMS"
         Channel.LOCAL -> "Note"

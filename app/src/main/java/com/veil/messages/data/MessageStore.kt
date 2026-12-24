@@ -235,7 +235,7 @@ object MessageStore {
                 incoming = false, status = op.status, read = true,
                 subscriptionId = op.subscriptionId, id = op.messageId
             )
-            is PendingOp.Status -> applyStatus(op.messageId, op.status)
+            is PendingOp.Status -> applyStatus(op.messageId, op.status, op.at)
             is PendingOp.MarkRead -> applyMarkRead(op.channel, op.address)
         }
     }
@@ -673,12 +673,12 @@ object MessageStore {
                 spool(PendingOp.Status(messageId, reported, System.currentTimeMillis()))
                 return
             }
-            applyStatus(messageId, reported)
+            applyStatus(messageId, reported, System.currentTimeMillis())
         }
     }
 
     /** [advanceStatus] with the queueing decision already made. Also the replay path. */
-    private fun applyStatus(messageId: String, reported: MsgStatus) {
+    private fun applyStatus(messageId: String, reported: MsgStatus, at: Long) {
         synchronized(lock) {
             val current = _conversations.value
             val idx = current.indexOfFirst { convo -> convo.messages.any { it.id == messageId } }
@@ -687,11 +687,11 @@ object MessageStore {
                 return
             }
             val convo = current[idx]
-            val at = convo.messages.indexOfFirst { it.id == messageId }
-            val next = nextStatus(convo.messages[at].status, reported)
-            if (next == convo.messages[at].status) return
+            val which = convo.messages.indexOfFirst { it.id == messageId }
+            val next = nextStatus(convo.messages[which].status, reported)
+            if (next == convo.messages[which].status) return
             val msgs = convo.messages.toMutableList()
-            msgs[at] = msgs[at].copy(status = next)
+            msgs[which] = msgs[which].reported(next, at)
             val changed = convo.copy(messages = msgs)
             _conversations.value = current.toMutableList().also { it[idx] = changed }
             persist(changed)

@@ -41,6 +41,18 @@ vanish; in Echo they stop interrupting you and are kept, quietly, where you can 
   readable at that moment, a waiting text is protected by your phone's own encryption and not by
   your Echo passcode, like a draft. Scheduled texts are not part of a backup.
 
+- **Search inside a conversation.** It's in the menu at the top, and the arrows step from one match
+  to the next.
+
+- **Conversations open where you left off.** If there are messages you haven't seen, Echo opens on
+  the first of them. When you scroll up, a button takes you back to the newest, and a new text no
+  longer pulls you away from what you are reading.
+
+- **Forward messages, and see their details.** Hold a message to pass it on, or to see exactly when
+  it was sent and delivered, how many texts it took and which SIM it used.
+
+- **See only what you haven't read.** Tap **Unread** under the search box in your inbox.
+
 - **React to a message.** Hold a message someone sent you and pick a reaction. A text message
   can't carry one, so they get a short text instead, such as *Liked "See you at 8"*, and it costs
   what one text costs. In Echo it shows as a badge on the message. Reactions that iPhones and

@@ -45,8 +45,20 @@ data class Message(
      * already ours. [NO_SUBSCRIPTION] when unknown, which is every message written before
      * this existed.
      */
-    val subscriptionId: Int = NO_SUBSCRIPTION
+    val subscriptionId: Int = NO_SUBSCRIPTION,
+    /** When the network said this reached the other phone. 0 if it never did, or was not asked. */
+    val deliveredAt: Long = 0
 ) {
+    /** This message with a report from the radio at [at] taken into account. */
+    fun reported(next: MsgStatus, at: Long): Message = copy(
+        status = next,
+        deliveredAt = when {
+            next != MsgStatus.DELIVERED -> 0
+            status == MsgStatus.DELIVERED -> deliveredAt
+            else -> at
+        }
+    )
+
     /**
      * Whether this bubble offers to send itself again. Only a text of your own that the radio
      * said did not go: there is nothing to retry about a message someone sent you, and a local

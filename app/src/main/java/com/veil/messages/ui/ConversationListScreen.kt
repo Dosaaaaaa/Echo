@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.NotificationsOff
@@ -106,6 +107,9 @@ fun ConversationListScreen(
     var pendingBlock by remember { mutableStateOf<Conversation?>(null) }
     var query by remember { mutableStateOf("") }
     val unreadTotal = conversations.sumOf { it.unreadCount }
+    var unreadOnly by remember { mutableStateOf(false) }
+    // The last unread thread was just opened. An empty list under a filter would look like loss.
+    LaunchedEffect(unreadTotal) { if (unreadTotal == 0) unreadOnly = false }
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -125,12 +129,12 @@ fun ConversationListScreen(
             (conversations + archived).associate { it.title to Contacts.nameFor(context, it.title) }
         }
     }
-    val matches = remember(conversations, names, query) {
-        conversations.filter { matchesQuery(it, names[it.title].orEmpty(), query) }
+    val matches = remember(conversations, names, query, unreadOnly) {
+        conversations.filter { (!unreadOnly || it.hasUnread) && matchesQuery(it, names[it.title].orEmpty(), query) }
     }
     // Archived threads only turn up when they are looked for.
-    val archivedMatches = remember(archived, names, query) {
-        if (query.isBlank()) emptyList()
+    val archivedMatches = remember(archived, names, query, unreadOnly) {
+        if (query.isBlank() || unreadOnly) emptyList()
         else archived.filter { matchesQuery(it, names[it.title].orEmpty(), query) }
     }
     val pinned = remember(matches, pinnedKeys) { matches.filter { Pins.keyFor(it.title) in pinnedKeys } }
@@ -141,6 +145,7 @@ fun ConversationListScreen(
     val (today, earlier) = others.partition { it.lastTimestamp >= midnight }
 
     // Back closes an active search before it backs out of the inbox.
+    BackHandler(enabled = unreadOnly) { unreadOnly = false }
     BackHandler(enabled = query.isNotEmpty()) { query = "" }
 
     GlassScaffold(
@@ -168,6 +173,15 @@ fun ConversationListScreen(
                         onValueChange = { query = it },
                         placeholder = "Search name, number or message"
                     )
+                    if (unreadTotal > 0) FilterChip(
+                        selected = unreadOnly,
+                        onClick = { unreadOnly = !unreadOnly },
+                        label = { Text(stringResource(R.string.inbox_unread_only)) },
+                        leadingIcon = if (unreadOnly) ({
+                            Icon(Icons.Filled.Check, null, Modifier.size(18.dp))
+                        }) else null,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
                 }
             }
         },
@@ -184,7 +198,7 @@ fun ConversationListScreen(
             ) {
                 // Favourites ride at the top, above the reverse-chronological inbox.
                 // A search wants to be read, so there they are rows like the rest.
-                if (pinned.isNotEmpty() && query.isBlank()) {
+                if (pinned.isNotEmpty() && query.isBlank() && !unreadOnly) {
                     item(key = "pinned") {
                         PinnedCircles(pinned, drafts, mutedKeys, onOpen, onLongClick = { actionsFor = it })
                     }
