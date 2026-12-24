@@ -27,7 +27,10 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Drafts
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MarkEmailUnread
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PushPin
@@ -37,6 +40,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -100,6 +114,8 @@ fun ConversationListScreen(
     onToggleMute: (address: String) -> Unit = {},
     deletedMessages: Int = 0,
     onOpenDeleted: () -> Unit = {},
+    starred: Int = 0,
+    onOpenStarred: () -> Unit = {},
     snackbar: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     var pendingDelete by remember { mutableStateOf<Conversation?>(null) }
@@ -219,12 +235,18 @@ fun ConversationListScreen(
                         SectionLabel(stringResource(if (key == "today") R.string.day_today else R.string.inbox_earlier))
                     }
                     items(threads, key = { it.id }) { convo ->
-                        ConversationEntry(
-                            convo = convo, isPinned = false, draft = drafts[convo.id].orEmpty(),
-                            onOpen = onOpen,
-                            onLongClick = { actionsFor = convo },
+                        SwipeActions(
+                            unread = convo.hasUnread,
+                            onRead = { if (convo.hasUnread) onMarkRead(convo.id) else onMarkUnread(convo.id) },
+                            onArchive = { onArchive(convo.id) },
                             modifier = Modifier.animateItem()
-                        )
+                        ) {
+                            ConversationEntry(
+                                convo = convo, isPinned = false, draft = drafts[convo.id].orEmpty(),
+                                onOpen = onOpen,
+                                onLongClick = { actionsFor = convo }
+                            )
+                        }
                     }
                 }
                 if (archivedMatches.isNotEmpty()) {
@@ -235,6 +257,15 @@ fun ConversationListScreen(
                             onOpen = onOpen,
                             onLongClick = { actionsFor = convo },
                             modifier = Modifier.animateItem()
+                        )
+                    }
+                }
+                if (starred > 0 && query.isBlank()) {
+                    item(key = "starred") {
+                        FolderEntry(
+                            Icons.Filled.Star, stringResource(R.string.starred_title),
+                            pluralStringResource(R.plurals.message_count, starred, starred),
+                            onOpenStarred, Modifier.animateItem()
                         )
                     }
                 }
@@ -405,6 +436,57 @@ private fun matchesQuery(convo: Conversation, name: String, query: String): Bool
     val digits = PhoneNumbers.digits(q)
     if (digits.isNotEmpty() && PhoneNumbers.digits(convo.title).contains(digits)) return true
     return convo.messages.any { it.body.contains(q, ignoreCase = true) }
+}
+
+/**
+ * A row that can be pushed aside: left to archive, right to mark read or unread. Both are in the
+ * long-press sheet too, which is how anyone not able to swipe reaches them, and both can be taken
+ * back. Deleting is not here, because it should never be one slip of a thumb away.
+ */
+@Composable
+private fun SwipeActions(
+    unread: Boolean,
+    onRead: () -> Unit,
+    onArchive: () -> Unit,
+    modifier: Modifier = Modifier,
+    row: @Composable () -> Unit
+) {
+    // Not Material's SwipeToDismissBox: it asks its question more than once for one swipe, so
+    // "mark read" was done and undone in the same movement and the row looked deaf. Here the
+    // answer is given once, where the finger lifts.
+    val offset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var width by remember { mutableIntStateOf(0) }
+    // Toward the end of the line is positive, whichever way the language runs.
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val side by remember { derivedStateOf { offset.value.compareTo(0f) } }
+    Box(
+        modifier.onSizeChanged { width = it.width }.draggable(
+            state = rememberDraggableState { by -> scope.launch { offset.snapTo(offset.value + by) } },
+            orientation = Orientation.Horizontal,
+            reverseDirection = rtl,
+            onDragStopped = {
+                // A deliberate push, well past what scrolling with a slanted thumb produces.
+                val far = width * 0.4f
+                if (width > 0 && offset.value >= far) onRead()
+                else if (width > 0 && offset.value <= -far) onArchive()
+                offset.animateTo(0f)
+            }
+        )
+    ) {
+        if (side != 0) Row(
+            Modifier.matchParentSize().padding(horizontal = 28.dp),
+            horizontalArrangement = if (side < 0) Arrangement.End else Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                if (side < 0) Icons.Filled.Archive
+                else if (unread) Icons.Filled.Drafts else Icons.Filled.MarkEmailUnread,
+                null, tint = Accent
+            )
+        }
+        Box(Modifier.offset { IntOffset(offset.value.roundToInt(), 0) }) { row() }
+    }
 }
 
 /** One inbox row on its own pane — shared by the inbox, Spam and the archive. */
@@ -649,8 +731,10 @@ private fun FolderEntry(
 /** The unread count, set in an accent pill — the inbox's one moment of colour. */
 @Composable
 private fun UnreadBadge(count: Int) {
+    val said = pluralStringResource(R.plurals.inbox_unread, count, count)
     Box(
         Modifier
+            .clearAndSetSemantics { contentDescription = said }
             .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
             .clip(CircleShape)
             .background(Accent)
@@ -667,7 +751,8 @@ private fun UnreadBadge(count: Int) {
 @Composable
 internal fun Avatar(title: String) {
     Box(
-        Modifier.size(52.dp)
+        // The name is always written beside it; its first letter read out alone is noise.
+        Modifier.size(52.dp).clearAndSetSemantics {}
             .shadow(4.dp, CircleShape)
             .clip(CircleShape)
             .background(avatarColor(title)),

@@ -1,7 +1,11 @@
 package com.veil.messages.sms
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.Telephony
+import androidx.core.content.ContextCompat
 import com.veil.messages.data.Channel
 import com.veil.messages.data.ImportItem
 import com.veil.messages.data.MessageStore
@@ -20,10 +24,14 @@ import kotlinx.coroutines.withContext
  * were expensive: the whole archive was re-encrypted as one blob, and every incoming message
  * was compared against every message already in its thread. Records fixed the first and a
  * fingerprint set fixed the second, so the honest thing is now also the affordable one.
+ *
+ * The permission is given back once an import has worked ([handBack]), so a failure has to be told
+ * apart from a phone with nothing on it: [importExisting] answers null when it could not read the
+ * texts or could not keep them, and only a number means the history is safely here.
  */
 object SmsImporter {
 
-    suspend fun importExisting(context: Context): Int = withContext(Dispatchers.IO) {
+    suspend fun importExisting(context: Context): Int? = withContext(Dispatchers.IO) {
         val resolver = context.applicationContext.contentResolver
         val cols = arrayOf(
             Telephony.Sms.ADDRESS,
@@ -32,7 +40,7 @@ object SmsImporter {
             Telephony.Sms.TYPE
         )
         val items = ArrayList<ImportItem>()
-        runCatching {
+        val read = runCatching {
             resolver.query(
                 Telephony.Sms.CONTENT_URI, cols, null, null,
                 Telephony.Sms.DATE + " DESC"
@@ -49,8 +57,29 @@ object SmsImporter {
                     val incoming = type != Telephony.Sms.MESSAGE_TYPE_SENT
                     items.add(ImportItem(Channel.SMS, addr, body, date, incoming))
                 }
-            }
+            } != null
+        }.getOrDefault(false)
+        if (!read) return@withContext null
+        val added = if (items.isEmpty()) 0 else MessageStore.importBatch(items)
+        // Locked part-way: importBatch kept nothing, and 0 would read as "nothing new".
+        added.takeIf { MessageStore.isOpen }
+    }
+
+    fun canRead(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Gives READ_SMS back to the phone. Echo needs it for the import and for nothing else, and a
+     * permission it does not hold is one nobody has to take its word about.
+     *
+     * Android takes it away once Echo has left the screen and its process is gone, and takes only
+     * this one: receiving and sending are in the same group and stay, which was checked on
+     * Android 15 with Echo as the default SMS app and without. Before Android 13 an app cannot do
+     * this.
+     */
+    fun handBack(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && canRead(context)) {
+            context.revokeSelfPermissionOnKill(Manifest.permission.READ_SMS)
         }
-        if (items.isEmpty()) 0 else MessageStore.importBatch(items)
     }
 }

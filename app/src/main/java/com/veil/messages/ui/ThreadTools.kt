@@ -171,3 +171,23 @@ private fun Detail(label: String, value: String) = Column(Modifier.fillMaxWidth(
     Text(label, fontSize = 13.sp, color = SecondaryText)
     Text(value, fontSize = 16.sp)
 }
+
+/** Puts a name to a number that has none, in Echo's own address book. */
+@Composable
+fun NameContactDialog(number: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.add_contact)) },
+        text = {
+            OutlinedTextField(
+                name, { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.contact_name)) }, supportingText = { Text(number) }
+            )
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = { onSave(name) }) { Text(stringResource(R.string.action_save)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
+    )
+}

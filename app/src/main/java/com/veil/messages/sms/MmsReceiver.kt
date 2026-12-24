@@ -3,6 +3,7 @@ package com.veil.messages.sms
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.provider.Telephony
 import com.veil.messages.data.Muted
 import com.veil.messages.util.Contacts
 import com.veil.messages.util.Notifications
@@ -23,6 +24,9 @@ import com.veil.messages.util.Notifications
 class MmsReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
+        // Exported, as the role requires, so the action is checked rather than assumed. The
+        // permission on the receiver is what keeps other apps out; this is the second lock.
+        if (intent.action != Telephony.Sms.Intents.WAP_PUSH_DELIVER_ACTION) return
         val pdu = intent.getByteArrayExtra("data") ?: return
         val address = MmsPdu.senderOf(pdu)
         // A number resolves to a name where one is known; an unreadable header still gets a

@@ -138,7 +138,8 @@ object Restore {
                     timestamp = msg.timestamp,
                     incoming = msg.incoming,
                     status = msg.status,
-                    read = msg.read
+                    read = msg.read,
+                    starred = msg.starred
                 )
             }
         }

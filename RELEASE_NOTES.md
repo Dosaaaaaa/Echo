@@ -60,6 +60,28 @@ vanish; in Echo they stop interrupting you and are kept, quietly, where you can 
   about, you see the text as it arrived. If two messages say the same thing, the badge goes on the
   newer one.
 
+- **Star a message** to find it again. Hold it and choose **Star**; all of them are under
+  **Starred** in your inbox. Only you can see them, and auto-delete leaves them alone.
+
+- **Swipe a conversation** left to archive it, or right to mark it read or unread.
+
+- **Choose how Echo looks.** Settings has light, dark or the same as your phone, and four sizes for
+  messages.
+
+- **Save a conversation as text**, from the menu inside it. The file isn't encrypted, and Echo says
+  so first.
+
+- **Lock Echo from your quick settings.** Add the **Lock Echo** tile and it is one tap away.
+
+- **Echo gives back a permission.** It needs to read the texts already on your phone once, to bring
+  them in. After that, on Android 13 and later, it hands that permission back. Importing again asks
+  for it again.
+
+- **Add someone to your contacts** from the menu inside their conversation.
+
+- **Better with a screen reader.** Codes, links and numbers in a message can be copied by name, and
+  the passcode screen says how many digits you have entered.
+
 - **The newest message stays in view when the keyboard opens.** It used to slide behind it.
 
 - **A new look, in glass.** Panes you can see through lie over a slow, soft light, in dark and

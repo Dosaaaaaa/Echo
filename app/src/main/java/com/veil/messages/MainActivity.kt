@@ -37,7 +37,10 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
+import com.veil.messages.data.Appearance
 import com.veil.messages.data.Archived
+import com.veil.messages.data.Transcript
+import com.veil.messages.ui.StarredScreen
 import com.veil.messages.data.Backup
 import com.veil.messages.data.BackupError
 import com.veil.messages.data.BackupPayload
@@ -97,16 +100,20 @@ private const val IMPORTED_FLAG = "sms_imported_v1"
 private const val DEFAULT_PROMPTED_FLAG = "default_sms_prompted_v1"
 private const val OPTIONAL_PERMS_FLAG = "optional_perms_asked_v1"
 
+/** What Echo cannot work without. */
 private val SMS_PERMS = arrayOf(
     Manifest.permission.RECEIVE_SMS,
-    Manifest.permission.READ_SMS,
     Manifest.permission.SEND_SMS
 )
+
+/** What it asks for the first time: reading as well, for the import, and then given back. */
+private val FIRST_PERMS = SMS_PERMS + Manifest.permission.READ_SMS
 
 private sealed interface Screen {
     /** The inbox. Named Inbox, not List, so it cannot shadow kotlin.collections.List. */
     data object Inbox : Screen
-    data class Chat(val id: String) : Screen
+    data class Chat(val id: String, val at: String? = null) : Screen
+    data object Starred : Screen
     data class NewMessage(
         val addresses: List<String> = emptyList(),
         val body: String? = null
@@ -149,14 +156,15 @@ class MainActivity : FragmentActivity() {
         pendingCompose.value = composeTargetFrom(intent)
 
         // Before setContent, so the first frame is already laid out under the bars.
-        drawUnderBars(dark = isNight(resources.configuration))
+        drawUnderBars(dark = Appearance.look.value.isDark(isNight(resources.configuration)))
 
         setContent {
-            val dark = isSystemInDarkTheme()
+            val look by Appearance.look.collectAsState()
+            val dark = look.isDark(isSystemInDarkTheme())
             // uiMode is in configChanges, so switching the phone to dark mode recomposes this
             // without recreating the activity, and the bars would keep their daytime icons.
-            // Keyed on the value VeilTheme is given rather than read from the system, so S21's
-            // light/dark override will carry the bars with it.
+            // Keyed on the value VeilTheme is given rather than read from the system, so the
+            // light/dark setting carries the bars with it.
             DisposableEffect(dark) {
                 drawUnderBars(dark)
                 onDispose {}
@@ -346,6 +354,27 @@ private fun AppRoot(
         asked = true
         smsGranted = hasSmsPerms(activity)
     }
+
+    // Importing by hand. Reading old texts was given back after the first import, so this asks for
+    // it again, and gives it back again.
+    fun importTexts() {
+        scope.launch {
+            val n = SmsImporter.importExisting(activity)
+            if (n != null) SmsImporter.handBack(activity)
+            Toast.makeText(
+                activity,
+                if (n == null) activity.getString(R.string.import_failed)
+                else activity.resources.getQuantityString(R.plurals.import_done, n, n),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+    val readSmsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) importTexts()
+        else Toast.makeText(activity, R.string.import_not_allowed, Toast.LENGTH_LONG).show()
+    }
     var isDefaultSms by remember { mutableStateOf(DefaultSms.isDefault(activity)) }
     val defaultSmsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -396,6 +425,30 @@ private fun AppRoot(
                 }
                 Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
             }
+        }
+    }
+
+    // One conversation as plain text. Only its id waits for the file picker, and the thread is read
+    // when the answer comes: if Echo locked in between, there is nothing here to write.
+    var exportingThread by remember { mutableStateOf<String?>(null) }
+    val transcriptLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val thread = exportingThread?.let { MessageStore.conversation(it) }
+        exportingThread = null
+        if (uri != null) scope.launch {
+            val saved = thread != null && withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = Transcript.of(
+                        thread, Contacts.nameFor(activity, thread.title), activity.getString(R.string.notification_you)
+                    )
+                    (activity.contentResolver.openOutputStream(uri) ?: error("no stream"))
+                        .use { it.write(text.toByteArray()) }
+                }.isSuccess
+            }
+            Toast.makeText(
+                activity, if (saved) R.string.export_text_done else R.string.export_text_failed, Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -537,11 +590,11 @@ private fun AppRoot(
         PermissionScreen(
             permanentlyDenied = asked && !rationale,
             onSetDefaultSmsApp = { requestDefaultSms() },
-            onGrant = { LockState.beginTrustedExcursion(); permLauncher.launch(SMS_PERMS) },
+            onGrant = { LockState.beginTrustedExcursion(); permLauncher.launch(FIRST_PERMS) },
             onOpenSettings = { openAppSettings(activity) }
         )
         LaunchedEffect(Unit) {
-            if (!asked) { LockState.beginTrustedExcursion(); permLauncher.launch(SMS_PERMS) }
+            if (!asked) { LockState.beginTrustedExcursion(); permLauncher.launch(FIRST_PERMS) }
         }
         return
     }
@@ -550,9 +603,10 @@ private fun AppRoot(
     // debug builds, which are meant to hold seeded threads and nothing real — see DebugTools.
     LaunchedEffect(Unit) {
         if (DebugTools.IMPORTS_PHONE_SMS && SecureStore.getString(IMPORTED_FLAG) == null) {
-            SecureStore.putString(IMPORTED_FLAG, "1")
-            SmsImporter.importExisting(activity)
+            // Marked done only once it is: an import that failed is tried again next time.
+            if (SmsImporter.importExisting(activity) != null) SecureStore.putString(IMPORTED_FLAG, "1")
         }
+        if (SecureStore.getString(IMPORTED_FLAG) != null) SmsImporter.handBack(activity)
     }
 
     // Offer to become the default SMS app once, for reliable delivery.
@@ -622,6 +676,8 @@ private fun AppRoot(
                 onToggleMute = { toggleMute(it) },
                 deletedMessages = recentlyDeleted.sumOf { it.conversation.messages.size },
                 onOpenDeleted = { push(Screen.RecentlyDeleted) },
+                starred = conversations.sumOf { c -> c.messages.count { it.starred } },
+                onOpenStarred = { push(Screen.Starred) },
                 snackbar = snackbar
             )
             is Screen.Chat -> {
@@ -697,6 +753,15 @@ private fun AppRoot(
                         if (MessageStore.conversation(s.id) == null) pop()
                     },
                     onResend = { SmsSender.resend(activity, it) },
+                    onStar = { ids, on -> MessageStore.setStarred(s.id, ids, on) },
+                    openAt = s.at,
+                    onExport = {
+                        if (convo != null) {
+                            exportingThread = s.id
+                            LockState.beginTrustedExcursion()
+                            transcriptLauncher.launch(Transcript.fileName(Contacts.nameFor(activity, convo.title)))
+                        }
+                    },
                     onForward = { push(Screen.NewMessage(body = it)) },
                     // Not onSend, which would throw away a reply half-typed in the composer.
                     onReact = { text ->
@@ -727,6 +792,11 @@ private fun AppRoot(
                         replaceTop(Screen.Chat(MessageStore.conversationId(Channel.SMS, addresses.first())))
                     else pop()
                 }
+            )
+            is Screen.Starred -> StarredScreen(
+                conversations = conversations,
+                onOpen = { thread, message -> push(Screen.Chat(thread, message)) },
+                onBack = { pop() }
             )
             is Screen.Spam -> SpamScreen(
                 conversations = folders.spam,
@@ -763,9 +833,10 @@ private fun AppRoot(
                 isDefaultSmsApp = isDefaultSms,
                 onSetDefaultSmsApp = { requestDefaultSms() },
                 onImportExisting = {
-                    scope.launch {
-                        val n = SmsImporter.importExisting(activity)
-                        Toast.makeText(activity, "Imported $n message(s)", Toast.LENGTH_SHORT).show()
+                    if (SmsImporter.canRead(activity)) importTexts()
+                    else {
+                        LockState.beginTrustedExcursion()
+                        readSmsLauncher.launch(Manifest.permission.READ_SMS)
                     }
                 },
                 onManageContacts = { push(Screen.Contacts) },

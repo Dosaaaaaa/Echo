@@ -198,7 +198,7 @@ deliberately left alone — see the Parking lot for the three reasons and what h
 first.
 
 **Not covered by the passcode:** the `SecureStore` preferences themselves — contacts, pins,
-drafts, quick replies, scheduled texts (a locked Echo has to read one to send it). They are Keystore-only, as they always were. Say so rather than implying
+drafts, quick replies, appearance, scheduled texts (a locked Echo has to read one to send it). They are Keystore-only, as they always were. Say so rather than implying
 the whole app is behind the PIN.
 
 ### A text that arrives while Echo is locked is spooled, not dropped

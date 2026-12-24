@@ -144,8 +144,8 @@
     <!-- 1: the choice in Settings, such as Never. -->
     <string name="retention_same">Same as Settings (%1$s)</string>
     <plurals name="retention_explained">
-        <item quantity="one">Old messages move to Recently deleted, and are gone for good %d day after that. Pinned conversations, conversations with a draft or a scheduled message, and texts you haven\'t read are left alone.</item>
-        <item quantity="other">Old messages move to Recently deleted, and are gone for good %d days after that. Pinned conversations, conversations with a draft or a scheduled message, and texts you haven\'t read are left alone.</item>
+        <item quantity="one">Old messages move to Recently deleted, and are gone for good %d day after that. Pinned conversations, conversations with a draft or a scheduled message, starred messages, and texts you haven\'t read are left alone.</item>
+        <item quantity="other">Old messages move to Recently deleted, and are gone for good %d days after that. Pinned conversations, conversations with a draft or a scheduled message, starred messages, and texts you haven\'t read are left alone.</item>
     </plurals>
     <plurals name="retention_going_now">
         <item quantity="one">%d message is already that old and moves when you save.</item>
@@ -295,4 +295,62 @@
     <string name="details_sim">SIM</string>
     <string name="details_sim_id">Number %1$d on this phone</string>
     <string name="inbox_unread_only">Unread</string>
+
+    <!-- Starred messages. -->
+    <string name="starred_title">Starred</string>
+    <string name="starred_subtitle">Only you can see these</string>
+    <string name="starred_label">Starred</string>
+    <string name="star_message">Star</string>
+    <string name="unstar_message">Remove star</string>
+    <!-- 1: who wrote it. 2: when. -->
+    <string name="starred_who_when">%1$s · %2$s</string>
+    <string name="starred_you_to">You to %1$s</string>
+
+    <!-- One conversation, saved as a text file. -->
+    <string name="export_text">Save as text</string>
+    <string name="export_text_warning">This saves the whole conversation to a file that isn\'t encrypted. Anyone who can open the file can read it. To keep your messages safe for yourself, make a backup in Settings instead.</string>
+    <string name="export_text_go">Choose where</string>
+    <string name="export_text_done">Conversation saved</string>
+    <string name="export_text_failed">Couldn\'t save the conversation</string>
+
+    <string name="add_contact">Add to contacts</string>
+    <string name="contact_name">Name</string>
+    <string name="contacts_none">Nobody here yet. Add people by hand, or copy them from your phone. They\'re encrypted and never synced.</string>
+    <string name="contacts_some">A private address book, encrypted on this device. No system access, no sync.</string>
+
+    <!-- What a screen reader offers on a message. 1: code, link or number. 2: the thing itself. -->
+    <string name="message_options">Message options</string>
+    <string name="copy_token">Copy %1$s %2$s</string>
+    <string name="lock_digits_entered">%1$d of %2$d digits entered</string>
+
+    <!-- How Echo looks. -->
+    <string name="look_title">Appearance</string>
+    <string name="look_theme">Theme</string>
+    <string name="look_theme_phone">Same as phone</string>
+    <string name="look_theme_light">Light</string>
+    <string name="look_theme_dark">Dark</string>
+    <string name="look_text">Message size</string>
+    <string name="look_text_small">Small</string>
+    <string name="look_text_normal">Normal</string>
+    <string name="look_text_large">Large</string>
+    <string name="look_text_largest">Largest</string>
+    <string name="look_text_sample">This is how your messages will look.</string>
+
+    <!-- 1: how many conversations. 2: the date of the oldest message. -->
+    <string name="stats_body">In %1$s on this phone, going back to %2$s.</string>
+    <string name="tile_lock">Lock Echo</string>
+
+    <!-- What protects what. Contacts and the rest are outside the passcode, so this must not say
+         that everything is behind it. -->
+    <string name="privacy_title">Private by design</string>
+    <string name="privacy_body">Your messages are encrypted with your passcode, which Echo never stores. Contacts, drafts and scheduled texts are encrypted by your phone instead. No Google services, no analytics, no cloud.</string>
+    <string name="offline_title">Fully offline</string>
+    <string name="offline_body">Echo has no internet permission, so it can\'t send anything online. Texts travel over your mobile network, and Echo only puts messages in a file when you ask it to.</string>
+
+    <plurals name="import_done">
+        <item quantity="one">Imported %1$d message</item>
+        <item quantity="other">Imported %1$d messages</item>
+    </plurals>
+    <string name="import_failed">Couldn\'t read the texts on your phone. Nothing was changed.</string>
+    <string name="import_not_allowed">Echo needs permission to read your old texts. You can allow it in your phone\'s settings for Echo.</string>
 </resources>

@@ -127,6 +127,19 @@
             </intent-filter>
         </receiver>
 
+        <!-- "Lock Echo" in the quick settings. Exported because the system draws it; only the
+             system holds the permission that lets anything reach it. -->
+        <service
+            android:name=".lock.LockTile"
+            android:exported="true"
+            android:icon="@drawable/ic_lock_tile"
+            android:label="@string/tile_lock"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- Incoming MMS (required to be eligible as the default SMS app). -->
         <receiver
             android:name=".sms.MmsReceiver"

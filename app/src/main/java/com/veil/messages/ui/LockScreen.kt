@@ -17,6 +17,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -138,7 +140,7 @@ fun LockScreen(
         // fell off the bottom, leaving 1, 2 and 3 as the only reachable digits — no way to
         // finish a 6-digit passcode, and no way into the app. Side-by-side when the screen is
         // wide and short; otherwise stacked but sized to the height actually available, since
-        // a short portrait screen overflows the same way. Keys never shrink below the 44dp
+        // a short portrait screen overflows the same way. Keys never shrink below the 48dp
         // touch target, so both branches scroll as a last resort rather than clip a digit.
         val scroll = rememberScrollState()
         // Side by side only pays off with room for both halves: the keypad and the gaps take
@@ -146,7 +148,7 @@ fun LockScreen(
         if (maxWidth > maxHeight && maxHeight < 560.dp && maxWidth >= 480.dp) {
             val vGap = 10.dp
             // Four rows and their gaps have to fit between the vertical padding.
-            val keySize = ((maxHeight - 24.dp - vGap * 3) / 4).coerceIn(44.dp, 64.dp)
+            val keySize = ((maxHeight - 24.dp - vGap * 3) / 4).coerceIn(48.dp, 64.dp)
             Row(
                 Modifier.verticalScroll(scroll).fillMaxWidth().heightIn(min = maxHeight)
                     .padding(horizontal = 24.dp, vertical = 12.dp),
@@ -180,7 +182,7 @@ fun LockScreen(
             // that separates them from the keys — plus the screen padding. Whatever is left
             // over is divided between the four keypad rows.
             val reserved = 224.dp + 24.dp + 48.dp + topSpace + bottomSpace + vGap * 3
-            val keySize = ((maxHeight - reserved) / 4).coerceIn(44.dp, 72.dp)
+            val keySize = ((maxHeight - reserved) / 4).coerceIn(48.dp, 72.dp)
             Column(
                 Modifier.verticalScroll(scroll).fillMaxWidth().heightIn(min = maxHeight)
                     .padding(24.dp).padding(top = topSpace, bottom = bottomSpace),
@@ -234,7 +236,8 @@ private fun LockBranding(title: String, compact: Boolean) {
 
 @Composable
 private fun PinDots(filled: Int) {
-    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+    val said = stringResource(R.string.lock_digits_entered, filled, PIN_LEN)
+    Row(Modifier.semantics { contentDescription = said }, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         repeat(PIN_LEN) { i ->
             Box(
                 Modifier.size(16.dp).clip(CircleShape)

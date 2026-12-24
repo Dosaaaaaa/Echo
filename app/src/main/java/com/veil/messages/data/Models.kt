@@ -47,7 +47,9 @@ data class Message(
      */
     val subscriptionId: Int = NO_SUBSCRIPTION,
     /** When the network said this reached the other phone. 0 if it never did, or was not asked. */
-    val deliveredAt: Long = 0
+    val deliveredAt: Long = 0,
+    /** Marked to be found again. Only ever known to this phone. */
+    val starred: Boolean = false
 ) {
     /** This message with a report from the radio at [at] taken into account. */
     fun reported(next: MsgStatus, at: Long): Message = copy(
@@ -112,5 +114,6 @@ data class ImportItem(
      */
     val status: MsgStatus? = null,
     /** Whether the user had already seen it. The SMS importer leaves history read. */
-    val read: Boolean = true
+    val read: Boolean = true,
+    val starred: Boolean = false
 )

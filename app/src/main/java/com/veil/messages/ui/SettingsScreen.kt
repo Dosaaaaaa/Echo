@@ -33,6 +33,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.veil.messages.data.MessageStore
+import com.veil.messages.data.ContactStore
+import com.veil.messages.data.Appearance
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -101,16 +105,14 @@ fun SettingsScreen(
             SettingsGroup(caption = "Privacy") {
                 InfoRow(
                     icon = Icons.Filled.Shield, iconTint = Positive,
-                    title = "Private by design",
-                    body = "Messages and your passcode are encrypted on this device " +
-                        "(AES-256, hardware-backed). No Google services, no analytics, no cloud."
+                    title = stringResource(R.string.privacy_title),
+                    body = stringResource(R.string.privacy_body)
                 )
                 RowDivider()
                 InfoRow(
                     icon = Icons.Filled.CloudOff, iconTint = Accent,
-                    title = "Fully offline",
-                    body = "This app has no INTERNET permission. Texts arrive over the cellular " +
-                        "radio and never leave your phone."
+                    title = stringResource(R.string.offline_title),
+                    body = stringResource(R.string.offline_body)
                 )
             }
 
@@ -147,7 +149,28 @@ fun SettingsScreen(
                     onClick = { askingKeepFor = true },
                     chevron = true
                 )
+                val held by MessageStore.conversations.collectAsState()
+                val messages = held.sumOf { it.messages.size }
+                if (messages > 0) {
+                    RowDivider()
+                    InfoRow(
+                        icon = Icons.Filled.History, iconTint = Accent,
+                        title = pluralStringResource(R.plurals.message_count, messages, messages),
+                        body = stringResource(
+                            R.string.stats_body,
+                            pluralStringResource(R.plurals.spam_entry_threads, held.size, held.size),
+                            Format.longDay(
+                                held.minOf { c -> c.messages.minOfOrNull { it.timestamp } ?: Long.MAX_VALUE },
+                                System.currentTimeMillis()
+                            )
+                        )
+                    )
+                }
             }
+
+            Spacer(Modifier.height(24.dp))
+
+            SettingsGroup(caption = stringResource(R.string.look_title)) { AppearanceSection() }
 
             Spacer(Modifier.height(24.dp))
 
@@ -181,7 +204,10 @@ fun SettingsScreen(
                 ActionRow(
                     icon = Icons.Filled.People, iconTint = Accent,
                     title = "Manage contacts",
-                    subtitle = "A private address book, encrypted on this device. No system access, no sync.",
+                    subtitle = stringResource(
+                        if (ContactStore.contacts.collectAsState().value.isEmpty()) R.string.contacts_none
+                        else R.string.contacts_some
+                    ),
                     onClick = onManageContacts,
                     chevron = true
                 )
@@ -522,6 +548,37 @@ private fun QuickRepliesSection() {
         }
     }
 }
+
+/** Light or dark, and how big messages are written. */
+@Composable
+private fun AppearanceSection() {
+    val look by Appearance.look.collectAsState()
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(stringResource(R.string.look_theme), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        Choices(
+            listOf(R.string.look_theme_phone, R.string.look_theme_light, R.string.look_theme_dark), look.theme
+        ) { Appearance.set(look.copy(theme = it)) }
+        Spacer(Modifier.height(12.dp))
+        Text(stringResource(R.string.look_text), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        Choices(
+            listOf(R.string.look_text_small, R.string.look_text_normal, R.string.look_text_large, R.string.look_text_largest),
+            look.text
+        ) { Appearance.set(look.copy(text = it)) }
+        Text(
+            stringResource(R.string.look_text_sample), fontSize = look.messageSp.sp,
+            color = SecondaryText, modifier = Modifier.padding(top = 6.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Choices(labels: List<Int>, chosen: Int, onChoose: (Int) -> Unit) =
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        labels.forEachIndexed { i, label ->
+            FilterChip(selected = i == chosen, onClick = { onChoose(i) }, label = { Text(stringResource(label)) })
+        }
+    }
 
 /** Lets the user choose how soon the locker re-engages after backgrounding. */
 @Composable

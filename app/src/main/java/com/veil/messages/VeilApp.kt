@@ -5,6 +5,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import com.veil.messages.data.Appearance
 import com.veil.messages.data.Archived
 import com.veil.messages.data.Blocklist
 import com.veil.messages.data.ContactStore
@@ -40,6 +41,7 @@ class VeilApp : Application() {
         Archived.refresh()
         Retention.refresh()
         Drafts.refresh()
+        Appearance.refresh()
         Scheduled.refresh()
         LockState.refreshSecurity()
         Notifications.ensureChannel(this)

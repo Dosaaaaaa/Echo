@@ -1357,7 +1357,8 @@ Ledger §II. The locker resists guessing well and has no answer to coercion.
 
 - [ ] Duress passcode that opens a plausible, empty Echo.
 - [ ] Opt-in wipe after N failed attempts.
-- [ ] Quick-settings tile for "lock now".
+- [x] Quick-settings tile for "lock now".
+      → `lock/LockTile.kt`. It only locks; it never opens Echo.
 
 ## S13 · Per-conversation lock · `M`
 
@@ -1383,7 +1384,7 @@ Needs S06 (binary in the store). Ledger §IV.
 - [ ] Be honest in the UI: SMS rides the signalling channel, MMS content transits the
       carrier's MMSC as a file. That is a different statement than "nothing leaves
       your phone" — make MMS an explicit opt-in in Settings, off by default.
-- [ ] **Check `intent.action` in `MmsReceiver.onReceive`.** It is exported and takes whatever
+- [x] **Check `intent.action` in `MmsReceiver.onReceive`.** It is exported and takes whatever
       it is handed. What makes that safe today is the `BROADCAST_WAP_PUSH` permission guard on
       the receiver, not the code — so the check is free hardening rather than a fix, and it
       belongs in the session that rewrites this receiver anyway. Found by lint in S08.
@@ -1443,11 +1444,16 @@ the same repo has labelled phone lists, emails, a note and a favourite flag.
       → Left out: scheduling from the new-message screen, which has no thread to show it in, and
       scheduling to several people. Neither does the Recently deleted folder bring one back; only
       the Undo does.
-- [ ] **Hand `READ_SMS` back.** Echo needs it once, for the history import.
+- [x] **Hand `READ_SMS` back.** Echo needs it once, for the history import.
       `revokeSelfPermissionOnKill()` (API 33+) returns it permanently. Verify on device
       that delivery is unaffected — `SMS_DELIVER` is gated on the role and
       `RECEIVE_SMS`, not on provider access — and keep a re-request path for a manual
       re-import. No messaging app does this.
+      → `SmsImporter.handBack`. Only after an import that worked: `importExisting` answers null
+      when it could not read or could not keep the texts, and the "imported" flag is now set after
+      the import rather than before, so a failed one is tried again. READ_SMS shares a permission
+      group with receiving and sending, and Android 15 takes back only the one asked for, with Echo
+      as the default SMS app and without (emulator, 25 December 2026). Not seen on the phone.
 
 ---
 
@@ -1457,12 +1463,16 @@ the same repo has labelled phone lists, emails, a note and a favourite flag.
 
 Ledger §V.
 
-- [ ] Copying a code is bound to double-tap, which **is** TalkBack's activate gesture,
+- [x] Copying a code is bound to double-tap, which **is** TalkBack's activate gesture,
       so it never reaches the app — and the underlined tokens carry no semantics to
       announce. Expose each token as a custom accessibility action ("Copy code 483920").
-- [ ] Content descriptions on the avatar and unread badge.
-- [ ] 48dp minimum on the keypad and icon buttons.
-- [ ] Check the fixed 11sp timestamps at 200% font scale.
+- [x] Content descriptions on the avatar and unread badge.
+      → The badge says how many. The avatar is silent on purpose: the name is always beside it.
+- [x] 48dp minimum on the keypad and icon buttons.
+- [x] Check the fixed 11sp timestamps at 200% font scale.
+      → They are in sp and grow with the rest; nothing clips in the inbox or a chat.
+- [ ] Go through it with TalkBack itself, on the phone. The labels and actions are in the tree;
+      nobody has listened to them yet.
 
 ## S20 · Localization · `M`
 
@@ -1470,21 +1480,27 @@ Ledger §V.
       convention has not already caught, then add a second locale to prove it works.
       `supportsRtl` is already true and the layouts use `AutoMirrored` icons, so only
       the strings are stuck.
-- [ ] **`Format.kt` caches the locale in three static fields.** `Locale.getDefault()` is read
+- [x] **`Format.kt` caches the locale in three static fields.** `Locale.getDefault()` is read
       once when the class loads, so changing the phone's language leaves every timestamp in
       Echo formatted in the old one until the process restarts — which is exactly the bug a
       second locale is being added to catch. Found by lint in S08.
 
 ## S21 · Appearance and small things · `M`
 
-- [ ] Light/dark/auto override; message text size; per-thread accent (the avatar
-      gradient palette is already deterministic).
-- [ ] Starred messages and a "Starred" view. SMS carries no channel for reactions, so
+- [x] Light/dark/auto override; message text size.
+- [ ] Per-thread accent (the avatar gradient palette is already deterministic).
+- [x] Starred messages and a "Starred" view. SMS carries no channel for reactions, so
       say plainly that a star is private — a tapback pretending to be delivered is not
       honest.
-- [ ] Export one conversation as text or PDF through the same SAF picker.
-- [ ] Swipe a row to archive or mark read · "Add to contacts" from an unknown-number
+- [x] Export one conversation as text through the same SAF picker. No PDF: a text file opens
+      everywhere and can be searched.
+- [x] Swipe a row to archive or mark read · "Add to contacts" from an unknown-number
       thread · empty state in Settings when contacts is empty · local stats view.
+      → Hand-made drag rather than `SwipeToDismissBox`, whose `confirmValueChange` runs more than
+      once a swipe: on the phone four swipes in six marked a row read and unread again.
+      → Checked on the phone (Android 16, debug build, invented data) on 25 December 2026: swipes,
+      stars, search, themes, the lock tile, arrivals while locked, and scheduling then cancelling.
+      Nothing was sent, so a scheduled text going out has still only been seen on an emulator.
 
 > **Ship `v1.18-echo` here.**
 
@@ -1499,7 +1515,7 @@ Check this before adding any permission.
 | `RECEIVE_SMS` | Held | Load-bearing. Keep. |
 | `SEND_SMS` | Held | Load-bearing. Keep. |
 | `RECEIVE_MMS` | Held | Required for the default-SMS role. S14 finally justifies it. |
-| `READ_SMS` | Held | Needed once, for the import. Handed back in S18. |
+| `READ_SMS` | Held | Needed once, for the import, then handed back (Android 13+). Asked for again by a manual import. |
 | `READ_CONTACTS` | Held, optional | Convenience only now `ContactStore` exists. Dropping it entirely is a live option. |
 | `POST_NOTIFICATIONS` | Held | Justified. Keep. |
 | `USE_BIOMETRIC` | Held | Justified, and load-bearing since S07 — it now unwraps the archive key, not just the screen. Keep. |
@@ -1798,10 +1814,7 @@ session above, or delete it.
     a fake keypad over the lock screen, but needs `HIDE_OVERLAY_WINDOWS` — install-time and
     harmless, and still a line in the ledger before it lands.
   - *Smaller.* The Copy-code clip is labelled with the code itself
-    (`NotificationCopyCodeReceiver`). The privacy card in Settings says the *passcode* is
-    encrypted (it is not stored at all) and that texts "never leave your phone" (backups do),
-    and does not say that contacts, drafts and pins sit outside the passcode, which
-    `CLAUDE.md` asks to be said. `RecordStore.write` fsyncs the file but not the directory
+    (`NotificationCopyCodeReceiver`). `RecordStore.write` fsyncs the file but not the directory
     after the rename, and the read-back checks only see the page cache, so they cannot catch a
     rename that never reached the disk.
 

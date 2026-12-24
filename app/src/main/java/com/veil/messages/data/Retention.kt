@@ -42,7 +42,7 @@ data class RetentionPolicy(val everywhere: Int = 0, val threads: Map<String, Int
             if (keep == KeepFor.FOREVER) continue
             if (PhoneNumbers.key(thread.title) in pinned || !drafts[thread.id].isNullOrBlank()) continue
             val old = thread.messages
-                .filter { now - it.timestamp >= keep.days * DAY && !(it.incoming && !it.read) }
+                .filter { now - it.timestamp >= keep.days * DAY && !(it.incoming && !it.read) && !it.starred }
                 .map { it.id }.toSet()
             if (old.isNotEmpty()) put(thread.id, old)
         }
@@ -68,6 +68,7 @@ data class RetentionPolicy(val everywhere: Int = 0, val threads: Map<String, Int
  *
  *  - What it takes goes to [Trash] first, like any other deletion, for [Trash.KEEP_DAYS] days.
  *  - Pinned threads are left alone, and so is one with a reply half-typed or waiting to go.
+ *  - A starred message is one somebody asked to keep.
  *  - **A text nobody has read is never old enough.** Its date comes from the sender's network,
  *    and one that arrives stamped 1970 would otherwise be gone before it was seen.
  *  - A setting that cannot be read means keep everything.

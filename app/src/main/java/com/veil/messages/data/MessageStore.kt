@@ -571,7 +571,8 @@ object MessageStore {
                         // The SMS importer supplies neither, and keeps the old behaviour:
                         // anything it has already sent is, by definition, sent.
                         status = item.status ?: if (item.incoming) MsgStatus.NONE else MsgStatus.SENT,
-                        read = item.read
+                        read = item.read,
+                        starred = item.starred
                     )
                 )
                 touched.add(id)
@@ -656,6 +657,22 @@ object MessageStore {
             messages = (existing.messages + returning).sortedBy { it.timestamp }.toMutableList()
         )
         return (current.filterNot { it.id == deleted.id } + whole).sortedByDescending { it.lastTimestamp }
+    }
+
+    /** Stars messages, or takes the stars off. */
+    fun setStarred(conversationId: String, messageIds: Set<String>, starred: Boolean) {
+        synchronized(lock) {
+            val current = _conversations.value
+            val idx = current.indexOfFirst { it.id == conversationId }
+            if (idx < 0) return
+            val changed = current[idx].copy(
+                messages = current[idx].messages.map { if (it.id in messageIds) it.copy(starred = starred) else it }
+                    .toMutableList()
+            )
+            if (changed == current[idx]) return
+            _conversations.value = current.toMutableList().also { it[idx] = changed }
+            persist(changed)
+        }
     }
 
     /**

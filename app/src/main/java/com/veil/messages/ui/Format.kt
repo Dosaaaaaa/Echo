@@ -8,9 +8,21 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 object Format {
-    private val time = SimpleDateFormat("h:mm a", Locale.getDefault())
-    private val day = SimpleDateFormat("EEE", Locale.getDefault())
-    private val date = SimpleDateFormat("MMM d", Locale.getDefault())
+    // Rebuilt when the phone's language changes. Held in fields from the moment this class loaded,
+    // they went on writing dates in the old language until Echo was restarted.
+    private class Patterns(val locale: Locale) {
+        val time = SimpleDateFormat("h:mm a", locale)
+        val day = SimpleDateFormat("EEE", locale)
+        val date = SimpleDateFormat("MMM d", locale)
+    }
+    private var patterns = Patterns(Locale.getDefault())
+    private fun current(): Patterns {
+        if (patterns.locale != Locale.getDefault()) patterns = Patterns(Locale.getDefault())
+        return patterns
+    }
+    private val time get() = current().time
+    private val day get() = current().day
+    private val date get() = current().date
 
     fun stamp(ms: Long): String {
         if (ms <= 0) return ""

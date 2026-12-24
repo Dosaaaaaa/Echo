@@ -35,6 +35,15 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -62,7 +71,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.veil.messages.R
+import com.veil.messages.data.Appearance
 import com.veil.messages.data.BlockedBy
+import com.veil.messages.data.ContactStore
 import com.veil.messages.data.Channel
 import com.veil.messages.data.Conversation
 import com.veil.messages.data.Message
@@ -105,6 +116,11 @@ fun ChatScreen(
     /** Sends a reaction, already written out as the text it goes as. */
     onReact: (String) -> Unit = {},
     onForward: (String) -> Unit = {},
+    onStar: (Set<String>, Boolean) -> Unit = { _, _ -> },
+    /** Writes the conversation to a file. The warning about what that means has been read. */
+    onExport: () -> Unit = {},
+    /** The message to open on, for a thread reached through one of its messages. */
+    openAt: String? = null,
     blockedBy: BlockedBy? = null,
     onBlock: () -> Unit = {},
     onUnblock: () -> Unit = {},
@@ -151,6 +167,9 @@ fun ChatScreen(
     var detailsFor by remember { mutableStateOf<Message?>(null) }
 
     // Opening a thread marks it read a moment later, so what was new has to be noted first.
+    val look by Appearance.look.collectAsState()
+    var naming by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
     val firstUnread = remember(conversation?.id) { messages.firstOrNull { it.incoming && !it.read }?.id }
 
     var searching by remember { mutableStateOf(false) }
@@ -308,6 +327,19 @@ fun ChatScreen(
                                             messages.lastOrNull()?.let { selection = setOf(it.id) }
                                         }
                                     )
+                                    // Nobody by that name anywhere, and a number to give one to.
+                                    if (title == conversation.title && conversation.channel == Channel.SMS &&
+                                        conversation.title.none { it.isLetter() }
+                                    ) DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.add_contact)) },
+                                        leadingIcon = { Icon(Icons.Filled.PersonAdd, null, tint = Accent) },
+                                        onClick = { menuOpen = false; naming = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.export_text)) },
+                                        leadingIcon = { Icon(Icons.Filled.Description, null, tint = Accent) },
+                                        onClick = { menuOpen = false; exporting = true }
+                                    )
                                     // A blocked thread is in Spam and already silent.
                                     if (blockedBy == null) {
                                         if (conversation.channel == Channel.SMS) DropdownMenuItem(
@@ -456,7 +488,7 @@ fun ChatScreen(
         LaunchedEffect(rows, foot) {
             if (shownRows == 0 && rows > 0) {
                 // Straight there: gliding down a year of messages is a wait, not a transition.
-                listState.scrollToItem(openingRow(messages, firstUnread, rows))
+                listState.scrollToItem(openingRow(messages, openAt ?: firstUnread, rows))
                 shownRows = rows
             } else if (rows != shownRows) {
                 val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
@@ -500,6 +532,7 @@ fun ChatScreen(
                         if (msg.id == firstUnread) NewMessagesLine()
                         MessageBubble(
                             msg = msg,
+                            textSp = look.messageSp,
                             reactions = thread.on[msg.id],
                             firstOfGroup = firstOfGroup,
                             lastOfGroup = lastOfGroup,
@@ -638,6 +671,11 @@ fun ChatScreen(
                         }
                     }
                     HorizontalDivider(color = Divider)
+                    SheetItem(stringResource(if (msg.starred) R.string.unstar_message else R.string.star_message)) {
+                        onStar(setOf(msg.id), !msg.starred)
+                        actionsFor = null
+                    }
+                    HorizontalDivider(color = Divider)
                     SheetItem(stringResource(R.string.forward_message)) {
                         onForward(msg.body)
                         actionsFor = null
@@ -663,6 +701,21 @@ fun ChatScreen(
             dismissButton = { TextButton(onClick = { actionsFor = null }) { Text("Cancel") } }
         )
     }
+
+    if (naming && conversation != null) NameContactDialog(
+        number = conversation.title,
+        onSave = { ContactStore.upsert(it, conversation.title); naming = false },
+        onDismiss = { naming = false }
+    )
+    if (exporting) AlertDialog(
+        onDismissRequest = { exporting = false },
+        title = { Text(stringResource(R.string.export_text)) },
+        text = { Text(stringResource(R.string.export_text_warning)) },
+        confirmButton = {
+            TextButton(onClick = { exporting = false; onExport() }) { Text(stringResource(R.string.export_text_go)) }
+        },
+        dismissButton = { TextButton(onClick = { exporting = false }) { Text(stringResource(R.string.action_cancel)) } }
+    )
 
     detailsFor?.let { MessageDetailsDialog(it) { detailsFor = null } }
 
@@ -756,6 +809,7 @@ private fun DayPill(timestamp: Long) {
 @Composable
 private fun MessageBubble(
     msg: Message,
+    textSp: Int,
     reactions: Reactions?,
     firstOfGroup: Boolean,
     lastOfGroup: Boolean,
@@ -788,6 +842,8 @@ private fun MessageBubble(
     val linkColor = if (isOut) OnAccent else Accent
     val body = remember(msg.body, tokens, linkColor) { highlight(msg.body, tokens, linkColor) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val optionsLabel = stringResource(R.string.message_options)
+    val copyLabel = stringResource(R.string.copy_token)
 
     Box(
         modifier.fillMaxWidth()
@@ -826,11 +882,24 @@ private fun MessageBubble(
                                 }
                             )
                         }
+                        // The gestures above are invisible to TalkBack, and its own double tap is
+                        // the one that was meant to copy a code. Everything they do is offered
+                        // here by name instead.
+                        .semantics(mergeDescendants = true) {
+                            onLongClick(optionsLabel) { onLongPress(); true }
+                            if (msg.canResend || selectionActive) onClick { onTap(); true }
+                            this.selected = selected
+                            customActions = tokens.distinctBy { it.text }.map { token ->
+                                CustomAccessibilityAction(
+                                    copyLabel.format(token.label.lowercase(), token.text)
+                                ) { onCopyToken(token); true }
+                            }
+                        }
                         .padding(horizontal = BubblePadH, vertical = BubblePadV)
                 ) {
                     Text(
                         body,
-                        fontSize = 16.sp,
+                        fontSize = textSp.sp,
                         color = textColor,
                         onTextLayout = { layout = it }
                     )
@@ -842,7 +911,11 @@ private fun MessageBubble(
                 )
             }
             // Time + delivery state only on the trailing bubble of a group, to avoid clutter.
-            if (lastOfGroup) {
+            if (lastOfGroup || msg.starred) Row(verticalAlignment = Alignment.CenterVertically) {
+                if (msg.starred) Icon(
+                    Icons.Filled.Star, stringResource(R.string.starred_label),
+                    tint = Accent, modifier = Modifier.padding(start = 6.dp).size(13.dp)
+                )
                 val status = if (isOut) when (msg.status) {
                     MsgStatus.SENDING -> stringResource(R.string.msg_status_sending)
                     MsgStatus.SENT -> stringResource(R.string.msg_status_sent)
