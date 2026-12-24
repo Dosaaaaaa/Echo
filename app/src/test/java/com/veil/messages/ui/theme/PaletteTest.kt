@@ -4,7 +4,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import com.veil.messages.debug.SilverGlass
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,11 +13,7 @@ import org.junit.Test
  */
 class PaletteTest {
 
-    private val themes = listOfNotNull(
-        "dark" to MidnightIndigo, "light" to DaylightIndigo,
-        // The demo look, where the build being tested has one.
-        SilverGlass.colors(true)?.let { "silver dark" to it }, SilverGlass.colors(false)?.let { "silver light" to it }
-    ).toMap()
+    private val themes = mapOf("dark" to DarkChrome, "light" to Aluminium)
 
     private fun ratio(front: Color, back: Color): Float {
         val a = front.compositeOver(back).luminance() + 0.05f
@@ -67,15 +62,15 @@ class PaletteTest {
         check("$name outline on field", c.outline, c.field, 3f)
     }
 
-    @Test fun initialsReadOnEveryAvatar() = AvatarColors.forEach {
-        check("initials on $it", OnAvatar, it, 4.5f)
+    @Test fun initialsReadOnEveryAvatar() = AvatarColors.forEach { own ->
+        AvatarSilver.forEach { check("initials on $own", OnAvatar, lerp(it, own, 0.20f), 4.5f) }
     }
 
     // --- Glass --------------------------------------------------------------------------------
 
-    /** Every colour the page can be: its own, each light at its brightest, each contact's. */
+    /** Every colour the page can be: its own, and each light at its brightest. */
     private fun page(c: EchoColors) =
-        listOf(c.base) + c.glow + AvatarColors.map { lerp(c.base, it, c.contactGlow) }
+        listOf(c.base) + c.glow
 
     private fun panes(c: EchoColors) = page(c).flatMap { p -> c.sheen.map { it.compositeOver(p) } }
 

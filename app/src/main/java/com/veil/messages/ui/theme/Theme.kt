@@ -13,15 +13,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.veil.messages.debug.SilverGlass
 
 /**
- * Midnight Indigo: every colour Echo draws with, once for the dark and once for the light.
+ * Silver glass: every colour Echo draws with, once for the dark and once for the light.
+ *
+ * Silver has no colour of its own, only what it reflects, so what makes it read as metal and not
+ * as grey is contrast along a slant: bright, dark, then bright again. Each list below is a
+ * reflection in that sense.
  *
  * These used to be plain constants shared by both, picked to be tolerable on either. The grey
  * for quiet text was about 3.2:1 on the light background, which is hard to read outdoors, and
@@ -49,62 +51,56 @@ internal data class EchoColors(
     val sent: List<Color>,
     /** The three lights behind the page, at their brightest. */
     val glow: List<Color>,
-    /** How far a contact's own colour is let into the page behind their thread. */
-    val contactGlow: Float,
     /** A pane of glass, top to bottom: its fill, and the thin edge that catches the light. */
     val sheen: List<Color>,
     val edge: List<Color>,
     /** How much of the page's colour a bar lays over what it blurs. */
-    val barTint: Float,
-    /** Drawn as metal: reflections on a slant and a band of light across the page. Debug's demo only. */
-    val metal: Boolean = false
+    val barTint: Float
 )
 
-internal val MidnightIndigo = EchoColors(
-    base = Color(0xFF070A13),
-    field = Color(0xFF0F121C),
-    card = Color(0xFF181C25),
-    raised = Color(0xFF222630),
-    divider = Color(0xFF292E38),
-    outline = Color(0xFF8A91A3),
-    text = Color(0xFFF1F3F9),
-    muted = Color(0xFFABAFBA),
-    action = Color(0xFFA3B2FE),
-    onAction = Color(0xFF0A0D16),
-    positive = Color(0xFF56D298),
-    danger = Color(0xFFF08C9E),
-    sent = listOf(Color(0xFFC9B6FF), Color(0xFFA3B2FE)),
-    glow = listOf(Color(0xFF1C2058), Color(0xFF2D164C), Color(0xFF08303C)),
-    contactGlow = 0.19f,
-    sheen = listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.04f)),
-    edge = listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.07f)),
+/** Dark chrome: black steel with silver lying on it. */
+internal val DarkChrome = EchoColors(
+    base = Color(0xFF090A0C),
+    field = Color(0xFF101215),
+    card = Color(0xFF1A1C20),
+    raised = Color(0xFF26292E),
+    divider = Color(0xFF34383E),
+    outline = Color(0xFFA9AFB8),
+    text = Color(0xFFF7F8FA),
+    muted = Color(0xFFCBCFD6),
+    action = Color(0xFFE4E8EE),
+    onAction = Color(0xFF0D0F12),
+    positive = Color(0xFF9BE8C0),
+    danger = Color(0xFFFFC2CB),
+    sent = listOf(Color(0xFFFFFFFF), Color(0xFFAEB5BF), Color(0xFFE9ECF0), Color(0xFFC3C9D1)),
+    glow = listOf(Color(0xFF353940), Color(0xFF24272C), Color(0xFF30343A)),
+    sheen = listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.02f), Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.02f)),
+    edge = listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.55f)),
     barTint = 0.76f
 )
 
-/** The same indigo by day. The dark accents are pastels, which vanish on white, so each is deepened. */
-internal val DaylightIndigo = EchoColors(
-    base = Color(0xFFF6F7FC),
-    field = Color(0xFFFFFFFF),
-    card = Color(0xFFFFFFFF),
-    raised = Color(0xFFE6E9F5),
-    divider = Color(0xFFDDE0EC),
-    outline = Color(0xFF6C7289),
-    text = Color(0xFF12151F),
-    muted = Color(0xFF4D5266),
-    action = Color(0xFF3D4BB8),
+/** Polished aluminium in daylight. What has been sent is gunmetal, since silver on silver is lost. */
+internal val Aluminium = EchoColors(
+    base = Color(0xFFDFE2E7),
+    field = Color(0xFFF7F8FA),
+    card = Color(0xFFF1F3F5),
+    raised = Color(0xFFD9DDE2),
+    divider = Color(0xFFC3C8CF),
+    outline = Color(0xFF5E646D),
+    text = Color(0xFF101215),
+    muted = Color(0xFF3F444C),
+    action = Color(0xFF2B323C),
     onAction = Color(0xFFFFFFFF),
-    positive = Color(0xFF136341),
-    danger = Color(0xFFA82039),
-    sent = listOf(Color(0xFF6A4FC8), Color(0xFF4453C4)),
-    glow = listOf(Color(0xFFDCE1FF), Color(0xFFEBDDFB), Color(0xFFD5F0F0)),
-    contactGlow = 0.34f,
-    sheen = listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.60f)),
-    // White on white has no edge, so by day the lower one is a shadow instead of a light.
-    edge = listOf(Color.White, Color(0xFF3D4BB8).copy(alpha = 0.24f)),
+    positive = Color(0xFF0C4E33),
+    danger = Color(0xFF8A152B),
+    sent = listOf(Color(0xFF5F6874), Color(0xFF2B313A), Color(0xFF4A525D), Color(0xFF353C46)),
+    glow = listOf(Color(0xFFF9FAFB), Color(0xFFC6CBD2), Color(0xFFF1F3F5)),
+    sheen = listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.35f), Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0.40f)),
+    edge = listOf(Color.White, Color(0xFF8D949E), Color(0xFFB4BAC2), Color.White),
     barTint = 0.80f
 )
 
-private val LocalEchoColors = staticCompositionLocalOf { MidnightIndigo }
+private val LocalEchoColors = staticCompositionLocalOf { DarkChrome }
 
 /** Anything that can be tapped, and the fill of what has been sent. */
 val Accent: Color
@@ -150,33 +146,15 @@ val GlassSheen: List<Color>
 val GlassEdge: List<Color>
     @Composable @ReadOnlyComposable get() = LocalEchoColors.current.edge
 
-val Metal: Boolean
-    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.metal
+/** One surface's worth of [colors], as reflections on a slant. */
+fun surfaceBrush(colors: List<Color>): Brush = Brush.linearGradient(colors)
 
-/** One surface's worth of [colors]: lit from above, or on a slant if it is metal. */
-@Composable
-@ReadOnlyComposable
-fun surfaceBrush(colors: List<Color>): Brush =
-    if (Metal) Brush.linearGradient(colors) else Brush.verticalGradient(colors)
-
-/** What an avatar is filled with. On metal it keeps only a trace of the contact's colour. */
-@Composable
-@ReadOnlyComposable
-fun avatarFill(key: String): Brush {
-    val own = avatarColor(key)
-    return if (!Metal) SolidColor(own) else Brush.linearGradient(
-        listOf(Color.White, Color(0xFFB2B8C1), Color(0xFFF1F3F5), Color(0xFFC5CAD2)).map { lerp(it, own, 0.20f) }
-    )
-}
+/** What an avatar is filled with: silver, with only a trace of the contact's own colour. */
+fun avatarFill(key: String): Brush =
+    surfaceBrush(AvatarSilver.map { lerp(it, avatarColor(key), 0.20f) })
 
 val BarTint: Float
     @Composable @ReadOnlyComposable get() = LocalEchoColors.current.barTint
-
-/** The light behind a thread: the contact's own colour, let into the page. */
-@Composable
-@ReadOnlyComposable
-fun contactGlow(contact: Color): Color =
-    LocalEchoColors.current.run { lerp(base, contact, contactGlow) }
 
 // --- Avatar palette ------------------------------------------------------------
 // A contact is mapped deterministically to one of these by name, so the same person always
@@ -192,6 +170,9 @@ internal val AvatarColors: List<Color> = listOf(
     Color(0xFFD0A2ED),  // lilac
 )
 
+internal val AvatarSilver =
+    listOf(Color.White, Color(0xFFB2B8C1), Color(0xFFF1F3F5), Color(0xFFC5CAD2))
+
 /** Initials on an avatar. */
 val OnAvatar = Color(0xFF0A0D16)
 
@@ -201,10 +182,10 @@ fun avatarColor(key: String): Color =
 
 /**
  * Material's roles, all of them that Echo's menus, dialogs, chips and snackbars read. A role left
- * out falls back to Material's own purple-grey, which beside the indigo looks like a mistake.
+ * out falls back to Material's own purple-grey, which beside the silver looks like a mistake.
  */
 private fun EchoColors.toMaterial(dark: Boolean): ColorScheme {
-    val other = if (dark) DaylightIndigo else MidnightIndigo
+    val other = if (dark) Aluminium else DarkChrome
     val start = if (dark) darkColorScheme() else lightColorScheme()
     return start.copy(
         primary = action, onPrimary = onAction,
@@ -257,8 +238,8 @@ fun VeilTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val colors = SilverGlass.colors(darkTheme) ?: if (darkTheme) MidnightIndigo else DaylightIndigo
-    val scheme = remember(colors) { colors.toMaterial(darkTheme) }
+    val colors = if (darkTheme) DarkChrome else Aluminium
+    val scheme = remember(darkTheme) { colors.toMaterial(darkTheme) }
     CompositionLocalProvider(LocalEchoColors provides colors) {
         MaterialTheme(colorScheme = scheme, typography = VeilTypography, content = content)
     }

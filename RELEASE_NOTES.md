@@ -1,5 +1,14 @@
 # Echo — Release Notes
 
+## v1.16-echo — 25 December 2026
+
+### Changed
+
+- **Echo is silver.** Clear glass over brushed steel, with a band of light drifting slowly across it,
+  in place of the indigo. What you send is polished silver in the dark and gunmetal in the light, and
+  contact pictures are silver with a trace of each person's colour. If your phone is set to remove
+  animations, the light stays still.
+
 ## v1.15-echo — 25 December 2026
 
 Some numbers you would rather not hear from. On most phones, blocking one makes its texts

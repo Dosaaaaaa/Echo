@@ -1949,3 +1949,5 @@ session above, or delete it.
   debuggable build, so its encrypted store could be copied off first with `run-as`; the copy opens
   only on that phone, and only while Echo stays installed. The first launch, which converts the
   store, had not been seen when this was written.
+  → **1.16 (15), the silver look, went over it later the same day.** Drawing only: rehearsed on the
+  emulator from 1.15 with every record byte for byte unchanged.

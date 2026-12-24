@@ -38,8 +38,6 @@ import com.veil.messages.ui.theme.FieldOutline
 import com.veil.messages.ui.theme.GlassEdge
 import com.veil.messages.ui.theme.GlassSheen
 import com.veil.messages.ui.theme.GlowColors
-import com.veil.messages.ui.theme.Metal
-import com.veil.messages.ui.theme.contactGlow
 import com.veil.messages.ui.theme.surfaceBrush
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -64,14 +62,13 @@ private val LocalHaze = staticCompositionLocalOf<HazeState?> { null }
 
 /**
  * The frame every screen is hung on: the glow at the back, the content over it, and bars that
- * blur both. [glow] is a contact's colour, for a thread; without one it is Echo's own three.
+ * blur both.
  */
 @Composable
 fun GlassScaffold(
     topBar: @Composable () -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
-    glow: Color? = null,
     content: @Composable (PaddingValues) -> Unit
 ) {
     val haze = rememberHazeState()
@@ -81,34 +78,30 @@ fun GlassScaffold(
             topBar = topBar, bottomBar = bottomBar, snackbarHost = snackbarHost
         ) { padding ->
             Box(if (GLASS) Modifier.fillMaxSize().hazeSource(haze) else Modifier.fillMaxSize()) {
-                Glow(glow)
+                Glow()
                 content(padding)
             }
         }
     }
 }
 
-/** Three soft lights drifting behind the page. */
+/** Three soft lights drifting behind the page, and two reflections sliding across it. */
 @Composable
-fun Glow(contact: Color? = null) {
+fun Glow() {
     if (!GLASS) return
     val base = MaterialTheme.colorScheme.background
-    val metal = Metal
-    // Silver stays silver: a contact's colour in it would only look like a stain.
-    val colors = if (contact == null || metal) GlowColors else List(3) { contactGlow(contact) }
-    // A thread fills from the bottom and hides its top corner under the header, so its first
-    // light hangs lower, behind the bubbles.
-    val top = if (contact == null) 0.10f else 0.30f
+    val colors = GlowColors
     val phase = glowPhase()
     Canvas(Modifier.fillMaxSize()) {
         drawRect(base)
         // Read here and nowhere else, so a step of the drift redraws this and recomposes nothing.
         val p = phase.floatValue
         val (a, b, c) = colors
-        light(a, 0.15f + 0.12f * sin(p), top + 0.06f * cos(p), 0.95f)
+        light(a, 0.15f + 0.12f * sin(p), 0.10f + 0.06f * cos(p), 0.95f)
         light(b, 0.95f + 0.10f * cos(p), 0.48f + 0.08f * sin(p), 0.85f)
         light(c, 0.20f + 0.14f * cos(p + 2f), 0.95f + 0.05f * sin(p + 2f), 0.90f)
-        if (metal) { reflection(a, 0.32f + 0.20f * sin(p), 0.16f); reflection(c, 0.78f + 0.16f * cos(p), 0.09f) }
+        reflection(a, 0.32f + 0.20f * sin(p), 0.16f)
+        reflection(c, 0.78f + 0.16f * cos(p), 0.09f)
     }
 }
 
@@ -172,10 +165,10 @@ fun Modifier.glass(shape: Shape, solid: Color = MaterialTheme.colorScheme.surfac
     if (!GLASS) clip(shape).background(solid)
     else clip(shape).background(surfaceBrush(GlassSheen)).glassEdge(shape)
 
-/** The rim that catches the light. Metal's is a little thicker, or it is lost against the page. */
+/** The rim that catches the light. */
 @Composable
 private fun Modifier.glassEdge(shape: Shape): Modifier =
-    border(if (Metal) 1.25.dp else 0.75.dp, surfaceBrush(GlassEdge), shape)
+    border(1.25.dp, surfaceBrush(GlassEdge), shape)
 
 /** A pane that floats over things that scroll, and so has to blur them: the tab bar, a chip. */
 @Composable

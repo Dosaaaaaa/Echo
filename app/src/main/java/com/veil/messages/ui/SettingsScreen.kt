@@ -54,7 +54,6 @@ import com.veil.messages.data.KeepFor
 import com.veil.messages.data.QuickReplies
 import com.veil.messages.data.Retention
 import com.veil.messages.debug.DebugTools
-import com.veil.messages.debug.SilverGlass
 import com.veil.messages.lock.LockState
 import com.veil.messages.ui.theme.Accent
 import com.veil.messages.ui.theme.DangerRed
@@ -245,13 +244,6 @@ fun SettingsScreen(
                 Spacer(Modifier.height(24.dp))
 
                 SettingsGroup(caption = "Developer") {
-                    ActionRow(
-                        icon = Icons.Filled.BugReport, iconTint = SecondaryText,
-                        title = if (SilverGlass.on) "Silver glass is on" else "Silver glass is off",
-                        subtitle = "A look being tried on. Tap to compare it with the indigo one.",
-                        onClick = { SilverGlass.on = !SilverGlass.on }
-                    )
-                    RowDivider()
                     ActionRow(
                         icon = Icons.Filled.BugReport, iconTint = SecondaryText,
                         title = "Seed demo data",

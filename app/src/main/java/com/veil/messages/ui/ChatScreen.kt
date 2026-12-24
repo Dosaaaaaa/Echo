@@ -89,7 +89,6 @@ import com.veil.messages.ui.theme.OnAccent
 import com.veil.messages.ui.theme.OnAvatar
 import com.veil.messages.ui.theme.SecondaryText
 import com.veil.messages.ui.theme.SentFill
-import com.veil.messages.ui.theme.avatarColor
 import com.veil.messages.ui.theme.avatarFill
 import com.veil.messages.ui.theme.surfaceBrush
 import com.veil.messages.util.Clip
@@ -231,8 +230,6 @@ fun ChatScreen(
     BackHandler(enabled = selecting) { selection = emptySet() }
 
     GlassScaffold(
-        // The light behind a thread is the colour of whoever it is with.
-        glow = if (conversation != null) avatarColor(title) else null,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             Column(Modifier.barBackdrop().statusBarsPadding()) {

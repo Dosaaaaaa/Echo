@@ -53,8 +53,8 @@ object Notifications {
 
     private const val CHANNEL_ID = "echo_messages"
 
-    /** Brand accent (Midnight Indigo by day; the system lightens it on a dark shade) used to tint the notification icon and actions. */
-    private const val ACCENT_COLOR = 0xFF3D4BB8.toInt()
+    /** Brand accent (gunmetal; the system lightens it on a dark shade) used to tint the notification icon and actions. */
+    private const val ACCENT_COLOR = 0xFF2B323C.toInt()
 
     /**
      * Ties every message notification into one bundle in the shade, under [SUMMARY_ID].
