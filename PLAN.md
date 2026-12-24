@@ -1944,3 +1944,8 @@ session above, or delete it.
   messages yet" every time with the archive intact on disk. Reproduced on 24 December 2026 and
   fixed in `LockState.verifyStoredHash`; the same update now opens on everything. **Nothing
   built before that fix should go on the real phone.**
+  → **Installed on the real phone on 25 December 2026**, `1.12-echo` to `1.15-echo` (14), after one
+  more rehearsal from the phone's own 1.12 APK: 8 375 in, 8 375 out. The old install was a
+  debuggable build, so its encrypted store could be copied off first with `run-as`; the copy opens
+  only on that phone, and only while Echo stays installed. The first launch, which converts the
+  store, had not been seen when this was written.

@@ -1,6 +1,6 @@
 # Echo — Release Notes
 
-## v1.15-echo — unreleased
+## v1.15-echo — 25 December 2026
 
 Some numbers you would rather not hear from. On most phones, blocking one makes its texts
 vanish; in Echo they stop interrupting you and are kept, quietly, where you can find them.
