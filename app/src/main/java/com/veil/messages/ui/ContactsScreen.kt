@@ -47,7 +47,7 @@ import com.veil.messages.ui.theme.Divider
 import com.veil.messages.ui.theme.OnAvatar
 import com.veil.messages.ui.theme.Positive
 import com.veil.messages.ui.theme.SecondaryText
-import com.veil.messages.ui.theme.avatarColor
+import com.veil.messages.ui.theme.avatarFill
 import com.veil.messages.util.Contacts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -348,7 +348,7 @@ private fun ContactRow(
             Modifier.size(48.dp)
                 .shadow(4.dp, CircleShape)
                 .clip(CircleShape)
-                .background(avatarColor(display)),
+                .background(avatarFill(display)),
             contentAlignment = Alignment.Center
         ) {
             Text(

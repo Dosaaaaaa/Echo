@@ -50,7 +50,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -91,6 +90,8 @@ import com.veil.messages.ui.theme.OnAvatar
 import com.veil.messages.ui.theme.SecondaryText
 import com.veil.messages.ui.theme.SentFill
 import com.veil.messages.ui.theme.avatarColor
+import com.veil.messages.ui.theme.avatarFill
+import com.veil.messages.ui.theme.surfaceBrush
 import com.veil.messages.util.Clip
 import com.veil.messages.util.SmsLength
 import kotlinx.coroutines.Job
@@ -288,7 +289,7 @@ fun ChatScreen(
                         if (conversation != null) {
                             // A small avatar anchors the thread and echoes the inbox row.
                             Box(
-                                Modifier.size(36.dp).clip(CircleShape).background(avatarColor(title)),
+                                Modifier.size(36.dp).clip(CircleShape).background(avatarFill(title)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -864,7 +865,7 @@ private fun MessageBubble(
                 Box(
                     Modifier.widthIn(max = 300.dp)
                         .then(
-                            if (isOut) Modifier.clip(shape).background(Brush.verticalGradient(SentFill))
+                            if (isOut) Modifier.clip(shape).background(surfaceBrush(SentFill))
                             else Modifier.glass(shape, solid = MaterialTheme.colorScheme.surfaceVariant)
                         )
                         .pointerInput(tokens, selectionActive) {

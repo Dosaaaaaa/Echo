@@ -37,7 +37,7 @@ import com.veil.messages.ui.theme.FieldFill
 import com.veil.messages.ui.theme.OnAvatar
 import com.veil.messages.ui.theme.Positive
 import com.veil.messages.ui.theme.SecondaryText
-import com.veil.messages.ui.theme.avatarColor
+import com.veil.messages.ui.theme.avatarFill
 
 /**
  * What has been typed into a New Message screen: the recipients committed as chips, the number
@@ -241,7 +241,7 @@ private fun RecipientPreview(number: String) {
     val name = rememberDisplayName(number)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(88.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(avatarColor(name)),
+            Modifier.size(88.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(avatarFill(name)),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -272,7 +272,7 @@ private fun MultiRecipientPreview(numbers: List<String>) {
         modifier = Modifier.padding(horizontal = 24.dp)
     ) {
         Box(
-            Modifier.size(88.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(avatarColor("group ${numbers.size}")),
+            Modifier.size(88.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(avatarFill("group ${numbers.size}")),
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Filled.Group, null, tint = OnAvatar, modifier = Modifier.size(40.dp))
@@ -384,7 +384,7 @@ private fun ContactPickerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            Modifier.size(44.dp).clip(CircleShape).background(avatarColor(c.name.ifBlank { c.number })),
+                            Modifier.size(44.dp).clip(CircleShape).background(avatarFill(c.name.ifBlank { c.number })),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(

@@ -38,7 +38,9 @@ import com.veil.messages.ui.theme.FieldOutline
 import com.veil.messages.ui.theme.GlassEdge
 import com.veil.messages.ui.theme.GlassSheen
 import com.veil.messages.ui.theme.GlowColors
+import com.veil.messages.ui.theme.Metal
 import com.veil.messages.ui.theme.contactGlow
+import com.veil.messages.ui.theme.surfaceBrush
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -91,7 +93,9 @@ fun GlassScaffold(
 fun Glow(contact: Color? = null) {
     if (!GLASS) return
     val base = MaterialTheme.colorScheme.background
-    val colors = if (contact == null) GlowColors else List(3) { contactGlow(contact) }
+    val metal = Metal
+    // Silver stays silver: a contact's colour in it would only look like a stain.
+    val colors = if (contact == null || metal) GlowColors else List(3) { contactGlow(contact) }
     // A thread fills from the bottom and hides its top corner under the header, so its first
     // light hangs lower, behind the bubbles.
     val top = if (contact == null) 0.10f else 0.30f
@@ -104,6 +108,7 @@ fun Glow(contact: Color? = null) {
         light(a, 0.15f + 0.12f * sin(p), top + 0.06f * cos(p), 0.95f)
         light(b, 0.95f + 0.10f * cos(p), 0.48f + 0.08f * sin(p), 0.85f)
         light(c, 0.20f + 0.14f * cos(p + 2f), 0.95f + 0.05f * sin(p + 2f), 0.90f)
+        if (metal) { reflection(a, 0.32f + 0.20f * sin(p), 0.16f); reflection(c, 0.78f + 0.16f * cos(p), 0.09f) }
     }
 }
 
@@ -111,6 +116,18 @@ private fun DrawScope.light(color: Color, x: Float, y: Float, r: Float) {
     val center = Offset(size.width * x, size.height * y)
     val radius = maxOf(size.width, size.height * 0.5f) * r
     drawCircle(Brush.radialGradient(listOf(color, color.copy(alpha = 0f)), center, radius), radius, center)
+}
+
+/** A soft band of light lying slantwise across the page, as a window does in polished metal. */
+private fun DrawScope.reflection(color: Color, at: Float, half: Float) {
+    val clear = color.copy(alpha = 0f)
+    drawRect(
+        Brush.linearGradient(
+            0f to clear, (at - half).coerceIn(0f, 1f) to clear, at.coerceIn(0f, 1f) to color.copy(alpha = 0.9f),
+            (at + half).coerceIn(0f, 1f) to clear, 1f to clear,
+            start = Offset.Zero, end = Offset(size.width, size.height * 0.8f)
+        )
+    )
 }
 
 private const val DRIFT_MS = 40_000L
@@ -153,15 +170,19 @@ internal fun motionReduced(context: Context): Boolean =
 @Composable
 fun Modifier.glass(shape: Shape, solid: Color = MaterialTheme.colorScheme.surface): Modifier =
     if (!GLASS) clip(shape).background(solid)
-    else clip(shape).background(Brush.verticalGradient(GlassSheen))
-        .border(0.75.dp, Brush.verticalGradient(GlassEdge), shape)
+    else clip(shape).background(surfaceBrush(GlassSheen)).glassEdge(shape)
+
+/** The rim that catches the light. Metal's is a little thicker, or it is lost against the page. */
+@Composable
+private fun Modifier.glassEdge(shape: Shape): Modifier =
+    border(if (Metal) 1.25.dp else 0.75.dp, surfaceBrush(GlassEdge), shape)
 
 /** A pane that floats over things that scroll, and so has to blur them: the tab bar, a chip. */
 @Composable
 fun Modifier.frosted(shape: Shape): Modifier =
     if (!GLASS) clip(shape).background(MaterialTheme.colorScheme.surface)
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-    else clip(shape).blurBehind().border(0.75.dp, Brush.verticalGradient(GlassEdge), shape)
+    else clip(shape).blurBehind().glassEdge(shape)
 
 /**
  * What a bar sits on, put once around the whole bar: the inbox's header and search field are

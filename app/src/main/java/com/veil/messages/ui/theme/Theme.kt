@@ -11,11 +11,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.veil.messages.debug.SilverGlass
 
 /**
  * Midnight Indigo: every colour Echo draws with, once for the dark and once for the light.
@@ -52,7 +55,9 @@ internal data class EchoColors(
     val sheen: List<Color>,
     val edge: List<Color>,
     /** How much of the page's colour a bar lays over what it blurs. */
-    val barTint: Float
+    val barTint: Float,
+    /** Drawn as metal: reflections on a slant and a band of light across the page. Debug's demo only. */
+    val metal: Boolean = false
 )
 
 internal val MidnightIndigo = EchoColors(
@@ -145,6 +150,25 @@ val GlassSheen: List<Color>
 val GlassEdge: List<Color>
     @Composable @ReadOnlyComposable get() = LocalEchoColors.current.edge
 
+val Metal: Boolean
+    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.metal
+
+/** One surface's worth of [colors]: lit from above, or on a slant if it is metal. */
+@Composable
+@ReadOnlyComposable
+fun surfaceBrush(colors: List<Color>): Brush =
+    if (Metal) Brush.linearGradient(colors) else Brush.verticalGradient(colors)
+
+/** What an avatar is filled with. On metal it keeps only a trace of the contact's colour. */
+@Composable
+@ReadOnlyComposable
+fun avatarFill(key: String): Brush {
+    val own = avatarColor(key)
+    return if (!Metal) SolidColor(own) else Brush.linearGradient(
+        listOf(Color.White, Color(0xFFB2B8C1), Color(0xFFF1F3F5), Color(0xFFC5CAD2)).map { lerp(it, own, 0.20f) }
+    )
+}
+
 val BarTint: Float
     @Composable @ReadOnlyComposable get() = LocalEchoColors.current.barTint
 
@@ -233,8 +257,8 @@ fun VeilTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val colors = if (darkTheme) MidnightIndigo else DaylightIndigo
-    val scheme = remember(darkTheme) { colors.toMaterial(darkTheme) }
+    val colors = SilverGlass.colors(darkTheme) ?: if (darkTheme) MidnightIndigo else DaylightIndigo
+    val scheme = remember(colors) { colors.toMaterial(darkTheme) }
     CompositionLocalProvider(LocalEchoColors provides colors) {
         MaterialTheme(colorScheme = scheme, typography = VeilTypography, content = content)
     }

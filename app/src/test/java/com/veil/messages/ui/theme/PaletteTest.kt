@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import com.veil.messages.debug.SilverGlass
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,7 +14,11 @@ import org.junit.Test
  */
 class PaletteTest {
 
-    private val themes = mapOf("dark" to MidnightIndigo, "light" to DaylightIndigo)
+    private val themes = listOfNotNull(
+        "dark" to MidnightIndigo, "light" to DaylightIndigo,
+        // The demo look, where the build being tested has one.
+        SilverGlass.colors(true)?.let { "silver dark" to it }, SilverGlass.colors(false)?.let { "silver light" to it }
+    ).toMap()
 
     private fun ratio(front: Color, back: Color): Float {
         val a = front.compositeOver(back).luminance() + 0.05f
