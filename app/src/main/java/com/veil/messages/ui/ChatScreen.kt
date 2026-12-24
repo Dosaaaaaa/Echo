@@ -7,11 +7,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -63,6 +66,7 @@ import com.veil.messages.data.Conversation
 import com.veil.messages.data.Message
 import com.veil.messages.data.MsgStatus
 import com.veil.messages.data.QuickReplies
+import com.veil.messages.data.ScheduledMessage
 import com.veil.messages.data.Trash
 import com.veil.messages.ui.theme.Accent
 import com.veil.messages.ui.theme.DangerRed
@@ -105,6 +109,12 @@ fun ChatScreen(
     onAutoDelete: () -> Unit = {},
     initialDraft: String = "",
     onDraftChange: (String) -> Unit = {},
+    scheduled: List<ScheduledMessage> = emptyList(),
+    /** Keeps a text for later. False if it could not be, and then it stays in the composer. */
+    onSchedule: (String, Long) -> Boolean = { _, _ -> false },
+    onReschedule: (ScheduledMessage, Long) -> Unit = { _, _ -> },
+    onSendScheduled: (ScheduledMessage) -> Unit = {},
+    onCancelScheduled: (ScheduledMessage) -> Unit = {},
     snackbar: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val messages = conversation?.messages?.sortedBy { it.timestamp } ?: emptyList()
@@ -122,6 +132,9 @@ fun ChatScreen(
     var confirmDeleteChat by remember { mutableStateOf(false) }
     var confirmBlock by remember { mutableStateOf(false) }
     var actionsFor by remember { mutableStateOf<Message?>(null) }
+    var scheduling by remember { mutableStateOf(false) }
+    var scheduledActions by remember { mutableStateOf<ScheduledMessage?>(null) }
+    var rescheduling by remember { mutableStateOf<ScheduledMessage?>(null) }
     var pendingDelete by remember { mutableStateOf<Set<String>?>(null) }
     var selection by remember { mutableStateOf(emptySet<String>()) }
     val selecting = selection.isNotEmpty()
@@ -169,10 +182,6 @@ fun ChatScreen(
     }
     DisposableEffect(Unit) {
         onDispose { saveDraft(latestDraft) }
-    }
-
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
     }
 
     // Back leaves the selection before it leaves the thread.
@@ -336,6 +345,12 @@ fun ChatScreen(
                                 tint = Accent
                             )
                         }
+                        // Only with something to schedule, so an empty composer offers nothing that
+                        // would have to be refused.
+                        if (draft.isNotBlank() && conversation.channel == Channel.SMS) Box(
+                            Modifier.size(48.dp).frosted(CircleShape).clickable { scheduling = true },
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Filled.Schedule, stringResource(R.string.schedule_title), tint = Accent) }
                         if (emojiOpen) EmojiRow { field = field.typed(it) }
                         else Row(
                             Modifier.weight(1f).horizontalScroll(rememberScrollState()),
@@ -389,6 +404,21 @@ fun ChatScreen(
             }
         }
     ) { padding ->
+        // A new row scrolls into view, and the thread rises with the keyboard: the list runs under
+        // the composer, so without this the message being answered goes behind it. One effect for
+        // both, because the keyboard moves on every frame and would keep cutting the scroll short.
+        // Each half is written down only once it has finished, so an interrupted one starts over.
+        val rows = messages.size + scheduled.size
+        val foot = with(LocalDensity.current) { padding.calculateBottomPadding().toPx() }
+        var shownRows by remember { mutableIntStateOf(0) }
+        var shownFoot by remember { mutableFloatStateOf(foot) }
+        LaunchedEffect(rows, foot) {
+            if (rows != shownRows) {
+                if (rows > 0) listState.animateScrollToItem(rows - 1)
+                shownRows = rows
+            } else if (foot > shownFoot) listState.scrollBy(foot - shownFoot)
+            shownFoot = foot
+        }
         Box(
             Modifier.fillMaxSize()
                 .pointerInput(maxRevealPx) {
@@ -442,8 +472,51 @@ fun ChatScreen(
                         )
                     }
                 }
+                // Under everything said so far, which is where they will land.
+                items(scheduled, key = { "scheduled:" + it.id }) { waiting ->
+                    ScheduledBubble(
+                        waiting, onClick = { if (!selecting) scheduledActions = waiting },
+                        modifier = Modifier.animateItem()
+                    )
+                }
             }
         }
+    }
+
+    if (scheduling) ScheduleDialog(
+        onPick = { at ->
+            scheduling = false
+            if (onSchedule(draft.trim(), at)) {
+                field = TextFieldValue()
+                saveDraft("")
+            }
+        },
+        onDismiss = { scheduling = false }
+    )
+
+    // Looked up again rather than held: the clock can send one while its sheet is open, and
+    // the sheet must not go on offering to.
+    scheduledActions?.let { open -> scheduled.firstOrNull { it.id == open.id } }?.let { waiting ->
+        ScheduledActions(
+            waiting,
+            onSendNow = { scheduledActions = null; onSendScheduled(waiting) },
+            onChangeTime = { scheduledActions = null; rescheduling = waiting },
+            onEdit = if (draft.isNotBlank()) null else ({
+                scheduledActions = null
+                // The composer has it on disk before the queue lets go of it.
+                field = TextFieldValue(waiting.body, TextRange(waiting.body.length))
+                saveDraft(waiting.body)
+                onCancelScheduled(waiting)
+            }),
+            onCancelSend = { scheduledActions = null; onCancelScheduled(waiting) },
+            onDismiss = { scheduledActions = null }
+        )
+    }
+    rescheduling?.let { open -> scheduled.firstOrNull { it.id == open.id } }?.let { waiting ->
+        ScheduleDialog(
+            onPick = { at -> rescheduling = null; onReschedule(waiting, at) },
+            onDismiss = { rescheduling = null }
+        )
     }
 
     if (confirmBlock) {
@@ -569,7 +642,7 @@ private fun SegmentCounter(draft: String) {
 
 /** One tappable row of the long-press sheet, matching the inbox's action sheet. */
 @Composable
-private fun SheetItem(text: String, color: Color = Color.Unspecified, onClick: () -> Unit) {
+internal fun SheetItem(text: String, color: Color = Color.Unspecified, onClick: () -> Unit) {
     Text(
         text,
         fontSize = 16.sp,

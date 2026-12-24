@@ -227,6 +227,33 @@ object Notifications {
         runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
     }
 
+    /**
+     * Says that a scheduled text did not go. Whoever wrote it did so hours ago and is not looking
+     * at the thread, so without this a text that failed at eight is found out about at noon.
+     */
+    fun notifyNotSent(context: Context, address: String) {
+        if (!canPost(context)) return
+        ensureChannel(context)
+        val id = ("unsent:" + PhoneNumbers.key(address)).hashCode()
+        val open = launchPending(context, id)
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.unsent_title, Contacts.nameFor(context, address)))
+            .setContentText(context.getString(R.string.unsent_body))
+            .setColor(ACCENT_COLOR)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            // One notice per person: every part of a long text reports its own failure.
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion(context, open))
+            // Outside the group, like the MMS notice.
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
+    }
+
     /** Replaces a notification with a short confirmation once a reply has been sent. */
     fun showReplied(context: Context, notifId: Int, sender: String, replyText: String) {
         if (!canPost(context)) return

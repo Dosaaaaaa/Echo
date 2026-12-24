@@ -30,8 +30,18 @@ vanish; in Echo they stop interrupting you and are kept, quietly, where you can 
 - **Let old messages go on their own.** Settings has **Auto-delete old messages**: after 30
   days, after a year, or never, which is how it starts. A conversation can have its own setting,
   from the menu inside it. What goes waits in Recently deleted first. Pinned conversations,
-  conversations with a draft, and texts you haven't read are left alone. This setting is not part
+  conversations with a draft or a scheduled message, and texts you haven't read are left alone. This setting is not part
   of a backup.
+
+- **Send a text later.** Write it, tap the clock above the message box, and pick a time. It waits
+  in the conversation, outlined, where you can change the time, edit it, send it straight away or
+  call it off. It goes even while Echo is locked, and restarting your phone doesn't lose it. Expect
+  it within about ten minutes of the time you picked, or up to an hour if your phone has been lying
+  idle. If your phone was off and more than six hours have passed, Echo asks before sending. To be
+  readable at that moment, a waiting text is protected by your phone's own encryption and not by
+  your Echo passcode, like a draft. Scheduled texts are not part of a backup.
+
+- **The newest message stays in view when the keyboard opens.** It used to slide behind it.
 
 - **A new look, in glass.** Panes you can see through lie over a slow, soft light, in dark and
   in light. In a conversation the light takes the colour of the person you are talking to. If

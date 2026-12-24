@@ -1423,10 +1423,22 @@ the same repo has labelled phone lists, emails, a note and a favourite flag.
       `setLocusId`, unlocking Android's Conversations section, priority conversations
       and bubbles. Make it opt-in per thread: a shortcut puts a name and avatar on the
       launcher, which is a small privacy trade the user should make deliberately.
-- [ ] **Scheduled send.** `AlarmManager.set()` (inexact) needs no permission; "within
+- [x] **Scheduled send.** `AlarmManager.set()` (inexact) needs no permission; "within
       a few minutes of 8am" is the right precision. Adds `RECEIVE_BOOT_COMPLETED` so a
       queued message survives a restart — install-time, no runtime prompt. **This is
       the only new permission the whole plan adds.** Exact alarms are not worth it.
+      → `data/Scheduled.kt`, `sms/Scheduler.kt`, `ui/Schedule.kt`. Two inexact alarms rather than
+      `set()`: `setWindow` is good to ten minutes but waits out deep sleep, and
+      `setAndAllowWhileIdle` does not wait but may be an hour late. A text is marked on disk before
+      the radio gets it, so a crash asks its owner instead of sending twice; one more than six
+      hours late asks too. Waiting texts sit in the preferences, outside the passcode, because a
+      locked Echo has to read them.
+      → Seen on an emulator on 25 December 2026, and sent by the minified build too: sent while locked, kept through a
+      restart and an update, held when late, announced on failure, cancelled and put back with its
+      conversation. Not seen on the phone. The crash half is covered by unit tests only.
+      → Left out: scheduling from the new-message screen, which has no thread to show it in, and
+      scheduling to several people. Neither does the Recently deleted folder bring one back; only
+      the Undo does.
 - [ ] **Hand `READ_SMS` back.** Echo needs it once, for the history import.
       `revokeSelfPermissionOnKill()` (API 33+) returns it permanently. Verify on device
       that delivery is unaffected — `SMS_DELIVER` is gated on the role and
@@ -1487,7 +1499,7 @@ Check this before adding any permission.
 | `READ_CONTACTS` | Held, optional | Convenience only now `ContactStore` exists. Dropping it entirely is a live option. |
 | `POST_NOTIFICATIONS` | Held | Justified. Keep. |
 | `USE_BIOMETRIC` | Held | Justified, and load-bearing since S07 — it now unwraps the archive key, not just the screen. Keep. |
-| `RECEIVE_BOOT_COMPLETED` | **S18 adds** | The only addition in this plan. Install-time, no prompt. |
+| `RECEIVE_BOOT_COMPLETED` | Held, since S18 | The only addition in this plan. Install-time, no prompt. Scheduled texts survive a restart with it. |
 | `INTERNET` | Never | The whole product. MMS does not need it — the platform's MmsService does the network. |
 | `READ_PHONE_STATE` | Refuse | Only buys a SIM picker. The receive-side subscription id is free (S03). |
 | `CAMERA` · `READ_MEDIA_IMAGES` | Refuse | The Photo Picker returns a URI with no permission at all. |
@@ -1869,11 +1881,11 @@ session above, or delete it.
 
   _(found in the December 2026 audit)_
 
-- **Asked for with the glass, and not built.** Voice notes, reactions and scheduled send, with the
-  camera, mic and schedule buttons the composer gets once each of them works. Decided on
+- **Asked for with the glass, and not built.** Voice notes and reactions, with the
+  camera and mic buttons the composer gets once each of them works. Decided on
   24 December 2026: a reaction goes out as a text, which overrides S21's note that one should stay
   private, and voice notes may add `RECORD_AUDIO`. Voice notes and the camera wait for S14 and
-  S15, since both travel as MMS. Scheduled send is S18's, with `RECEIVE_BOOT_COMPLETED`.
+  S15, since both travel as MMS. Scheduled send, asked for with them, is built: see S18.
 
 - **Picture messages from a blocked number are still announced.** S09 files a blocked number's
   texts into Spam without a notification, but `MmsReceiver` stores nothing yet, so skipping its

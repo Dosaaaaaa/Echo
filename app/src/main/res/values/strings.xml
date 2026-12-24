@@ -144,8 +144,8 @@
     <!-- 1: the choice in Settings, such as Never. -->
     <string name="retention_same">Same as Settings (%1$s)</string>
     <plurals name="retention_explained">
-        <item quantity="one">Old messages move to Recently deleted, and are gone for good %d day after that. Pinned conversations, conversations with a draft, and texts you haven\'t read are left alone.</item>
-        <item quantity="other">Old messages move to Recently deleted, and are gone for good %d days after that. Pinned conversations, conversations with a draft, and texts you haven\'t read are left alone.</item>
+        <item quantity="one">Old messages move to Recently deleted, and are gone for good %d day after that. Pinned conversations, conversations with a draft or a scheduled message, and texts you haven\'t read are left alone.</item>
+        <item quantity="other">Old messages move to Recently deleted, and are gone for good %d days after that. Pinned conversations, conversations with a draft or a scheduled message, and texts you haven\'t read are left alone.</item>
     </plurals>
     <plurals name="retention_going_now">
         <item quantity="one">%d message is already that old and moves when you save.</item>
@@ -221,4 +221,43 @@
     <!-- The composer. -->
     <string name="emoji_show">Emoji</string>
     <string name="emoji_hide">Close emoji</string>
+
+    <!-- Scheduled texts. The number of hours is Scheduled.TOO_LATE. -->
+    <string name="schedule_title">Send later</string>
+    <string name="schedule_in_an_hour">In an hour</string>
+    <string name="schedule_this_morning">This morning</string>
+    <string name="schedule_this_evening">This evening</string>
+    <string name="schedule_tomorrow_morning">Tomorrow morning</string>
+    <string name="schedule_pick">Pick a date and time</string>
+    <string name="schedule_pick_time">What time?</string>
+    <string name="schedule_next">Next</string>
+    <string name="schedule_back">Back</string>
+    <string name="schedule_close">Close</string>
+    <string name="schedule_action">Schedule</string>
+    <string name="schedule_past">That time has already passed</string>
+    <string name="schedule_failed">Couldn\'t schedule that message, so nothing has changed. Try again.</string>
+    <string name="schedule_explained">It usually goes within ten minutes of the time you pick, or up to an hour if your phone has been lying idle. If your phone is off, it goes when you turn it on, unless it\'s more than 6 hours late. Then Echo asks you first.</string>
+    <string name="schedule_today_at">Today, %1$s</string>
+    <string name="schedule_tomorrow_at">Tomorrow, %1$s</string>
+    <!-- 1: a date, such as Mon, 28 Dec. 2: a time. -->
+    <string name="schedule_day_at">%1$s, %2$s</string>
+
+    <string name="scheduled_title">Scheduled message</string>
+    <string name="scheduled_goes">Scheduled · %1$s</string>
+    <string name="scheduled_missed">Not sent: too late to go without asking you</string>
+    <string name="scheduled_unsure">May not have been sent</string>
+    <string name="scheduled_unsure_explained">Echo stopped while sending this and can\'t tell whether it went. Sending it now could deliver it twice.</string>
+    <string name="scheduled_send_now">Send now</string>
+    <string name="scheduled_change_time">Change time</string>
+    <string name="scheduled_edit">Edit message</string>
+    <string name="scheduled_cancel">Don\'t send</string>
+    <plurals name="scheduled_cancelled">
+        <item quantity="one">%d scheduled message won\'t be sent</item>
+        <item quantity="other">%d scheduled messages won\'t be sent</item>
+    </plurals>
+    <string name="unsent_title">Your message to %1$s wasn\'t sent</string>
+    <string name="unsent_body">Open Echo to see it and try again.</string>
+    <string name="unsent_label">Scheduled message not sent</string>
+    <!-- Before the text of a scheduled message, in the inbox. -->
+    <string name="inbox_unsent">Not sent:</string>
 </resources>

@@ -188,6 +188,8 @@ private fun EchoColors.toMaterial(dark: Boolean): ColorScheme {
         secondary = action, onSecondary = onAction,
         secondaryContainer = raised, onSecondaryContainer = text,
         tertiary = positive, onTertiary = onAction,
+        // The chosen half of a time picker's AM and PM.
+        tertiaryContainer = action, onTertiaryContainer = onAction,
         background = base, onBackground = text,
         surface = card, onSurface = text,
         surfaceVariant = raised, onSurfaceVariant = text,

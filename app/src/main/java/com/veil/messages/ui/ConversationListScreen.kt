@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.SearchOff
@@ -61,6 +62,7 @@ import com.veil.messages.data.Drafts
 import com.veil.messages.data.Muted
 import com.veil.messages.data.PhoneNumbers
 import com.veil.messages.data.Pins
+import com.veil.messages.data.Scheduled
 import com.veil.messages.data.Trash
 import com.veil.messages.ui.theme.Accent
 import com.veil.messages.ui.theme.DangerRed
@@ -426,10 +428,13 @@ private fun PinnedCircles(
     onOpen: (String) -> Unit,
     onLongClick: (Conversation) -> Unit
 ) {
+    val waiting by Scheduled.messages.collectAsState()
     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         items(pinned, key = { it.id }) { convo ->
             val name = rememberDisplayName(convo.title)
             val glyph = when {
+                waiting.any { it.conversationId == convo.id && it.isHeld(System.currentTimeMillis()) } ->
+                    Icons.Filled.ErrorOutline to stringResource(R.string.unsent_label)
                 !drafts[convo.id].isNullOrBlank() -> Icons.Filled.Edit to stringResource(R.string.inbox_has_draft)
                 convo.channel == Channel.SMS && PhoneNumbers.key(convo.title) in mutedKeys ->
                     Icons.Filled.NotificationsOff to stringResource(R.string.muted_label)
@@ -519,8 +524,17 @@ private fun ConversationRow(
             // An unsent draft takes over the preview line — it's the thing the user still
             // has to finish, and it's easy to forget a half-written reply otherwise.
             val draftColor = Accent
-            val preview = remember(draft, convo.lastMessage?.body, draftColor) {
-                if (draft.isNotBlank()) buildAnnotatedString {
+            // A scheduled text that did not go comes before either: someone is waiting for it, and
+            // its notification may have been swiped away or never allowed.
+            val waiting by Scheduled.messages.collectAsState()
+            val unsent = waiting.firstOrNull { it.conversationId == convo.id && it.isHeld(System.currentTimeMillis()) }
+            val unsentLabel = stringResource(R.string.inbox_unsent)
+            val unsentColor = DangerRed
+            val preview = remember(draft, convo.lastMessage?.body, draftColor, unsent, unsentLabel, unsentColor) {
+                if (unsent != null) buildAnnotatedString {
+                    withStyle(SpanStyle(color = unsentColor, fontWeight = FontWeight.Medium)) { append(unsentLabel) }
+                    append(" " + unsent.body.replace("\n", " "))
+                } else if (draft.isNotBlank()) buildAnnotatedString {
                     withStyle(SpanStyle(color = draftColor, fontWeight = FontWeight.Medium)) {
                         append("Draft: ")
                     }

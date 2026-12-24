@@ -14,9 +14,11 @@ import com.veil.messages.data.Muted
 import com.veil.messages.data.Pins
 import com.veil.messages.data.QuickReplies
 import com.veil.messages.data.Retention
+import com.veil.messages.data.Scheduled
 import com.veil.messages.data.SecureStore
 import com.veil.messages.data.Trash
 import com.veil.messages.lock.LockState
+import com.veil.messages.sms.Scheduler
 import com.veil.messages.util.Clip
 import com.veil.messages.util.Notifications
 import com.veil.messages.util.SystemBlocklist
@@ -38,8 +40,11 @@ class VeilApp : Application() {
         Archived.refresh()
         Retention.refresh()
         Drafts.refresh()
+        Scheduled.refresh()
         LockState.refreshSecurity()
         Notifications.ensureChannel(this)
+        // A force stop clears alarms and nothing announces it, so they are set on every start.
+        Scheduler.arm(this)
 
         // Re-lock when the app leaves the foreground, honouring the auto-lock timeout,
         // and re-check on return in case the grace period elapsed while backgrounded.

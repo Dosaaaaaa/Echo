@@ -11,6 +11,7 @@ import com.veil.messages.data.Message
 import com.veil.messages.data.MessageStore
 import com.veil.messages.data.MsgStatus
 import com.veil.messages.data.NO_SUBSCRIPTION
+import com.veil.messages.util.Notifications
 
 /**
  * Sends a text message through the device radio and reflects its real delivery state
@@ -22,13 +23,22 @@ import com.veil.messages.data.NO_SUBSCRIPTION
  */
 object SmsSender {
 
-    /** Sends [body] to [address], recording the outgoing message immediately. */
-    fun send(context: Context, address: String, body: String, subscriptionId: Int = NO_SUBSCRIPTION) {
+    /**
+     * Sends [body] to [address], recording the outgoing message immediately. [tellIfFailed] is for
+     * a text that goes while nobody is looking at the bubble that would say it didn't.
+     */
+    fun send(
+        context: Context,
+        address: String,
+        body: String,
+        subscriptionId: Int = NO_SUBSCRIPTION,
+        tellIfFailed: Boolean = false
+    ) {
         val appCtx = context.applicationContext
         val msgId = MessageStore.addOutgoing(
             Channel.SMS, address, body, MsgStatus.SENDING, subscriptionId
         )
-        dispatch(appCtx, address, body, msgId, subscriptionId)
+        dispatch(appCtx, address, body, msgId, subscriptionId, tellIfFailed)
     }
 
     /**
@@ -61,8 +71,10 @@ object SmsSender {
         address: String,
         body: String,
         msgId: String,
-        subscriptionId: Int
+        subscriptionId: Int,
+        tellIfFailed: Boolean = false
     ) {
+        val tell = address.takeIf { tellIfFailed }
         runCatching {
             val sms = smsManager(appCtx, subscriptionId)
             val parts = sms.divideMessage(body)
@@ -71,12 +83,13 @@ object SmsSender {
             val sentIntents = ArrayList<PendingIntent>(partCount)
             val deliveryIntents = ArrayList<PendingIntent>(partCount)
             for (idx in 0 until partCount) {
-                sentIntents.add(report(appCtx, SmsStatusReceiver.ACTION_SENT, msgId, idx, partCount))
-                deliveryIntents.add(report(appCtx, SmsStatusReceiver.ACTION_DELIVERED, msgId, idx, partCount))
+                sentIntents.add(report(appCtx, SmsStatusReceiver.ACTION_SENT, msgId, idx, partCount, tell))
+                deliveryIntents.add(report(appCtx, SmsStatusReceiver.ACTION_DELIVERED, msgId, idx, partCount, tell))
             }
             sms.sendMultipartTextMessage(address, null, parts, sentIntents, deliveryIntents)
         }.onFailure {
             MessageStore.advanceStatus(msgId, MsgStatus.FAILED)
+            if (tell != null) Notifications.notifyNotSent(appCtx, tell)
         }
     }
 
@@ -102,7 +115,8 @@ object SmsSender {
         action: String,
         msgId: String,
         part: Int,
-        partCount: Int
+        partCount: Int,
+        tell: String?
     ): PendingIntent {
         val intent = Intent(appCtx, SmsStatusReceiver::class.java).apply {
             setAction(action)
@@ -110,6 +124,7 @@ object SmsSender {
             putExtra(SmsStatusReceiver.EXTRA_MESSAGE_ID, msgId)
             putExtra(SmsStatusReceiver.EXTRA_PART, part)
             putExtra(SmsStatusReceiver.EXTRA_PART_COUNT, partCount)
+            putExtra(SmsStatusReceiver.EXTRA_TELL_IF_FAILED, tell)
         }
         val mutability = when {
             action == SmsStatusReceiver.ACTION_SENT -> PendingIntent.FLAG_IMMUTABLE

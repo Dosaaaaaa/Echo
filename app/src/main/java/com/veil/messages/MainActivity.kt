@@ -52,6 +52,8 @@ import com.veil.messages.data.PhoneNumbers
 import com.veil.messages.data.Pins
 import com.veil.messages.data.Restore
 import com.veil.messages.data.Retention
+import com.veil.messages.data.Scheduled
+import com.veil.messages.data.ScheduledMessage
 import com.veil.messages.data.SecureStore
 import com.veil.messages.data.Trash
 import com.veil.messages.data.keepsDraft
@@ -59,6 +61,7 @@ import com.veil.messages.debug.DebugTools
 import com.veil.messages.lock.BiometricKey
 import com.veil.messages.lock.LockState
 import com.veil.messages.sms.SmsImporter
+import com.veil.messages.sms.Scheduler
 import com.veil.messages.sms.SmsSender
 import com.veil.messages.ui.ArchiveScreen
 import com.veil.messages.ui.ChatScreen
@@ -88,6 +91,7 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 private const val IMPORTED_FLAG = "sms_imported_v1"
 private const val DEFAULT_PROMPTED_FLAG = "default_sms_prompted_v1"
@@ -266,14 +270,34 @@ private fun AppRoot(
         }
         // After the delete, so the summary is counted against a store that no longer holds the
         // thread. A thread that is staying keeps its draft and its notification.
+        var cancelled = emptyList<ScheduledMessage>()
         if (MessageStore.conversation(id) == null) {
             Drafts.clear(id)
+            // Left waiting, these would bring the conversation back by writing to it.
+            cancelled = Scheduled.removeThread(id)
+            Scheduler.arm(activity)
             Notifications.clearThread(activity, deleted.conversation.title)
         }
         val count = deleted.conversation.messages.size
         val message = if (messageIds == null) activity.getString(R.string.deleted_conversation)
         else activity.resources.getQuantityString(R.plurals.deleted_messages, count, count)
-        offerUndo(message) { restoreDeleted(deleted.id) }
+        val said = if (cancelled.isEmpty()) message else message + ". " +
+            activity.resources.getQuantityString(R.plurals.scheduled_cancelled, cancelled.size, cancelled.size)
+        offerUndo(said) {
+            restoreDeleted(deleted.id)
+            if (MessageStore.conversation(id) != null) {
+                cancelled.forEach { Scheduled.add(it) }
+                Scheduler.arm(activity)
+            }
+        }
+    }
+
+    /** Keeps [message] for its time, and says so if the phone would not store it. */
+    fun schedule(message: ScheduledMessage): Boolean {
+        val kept = Scheduled.add(message)
+        if (kept) Scheduler.arm(activity)
+        else Toast.makeText(activity, R.string.schedule_failed, Toast.LENGTH_LONG).show()
+        return kept
     }
 
     fun unarchive(id: String) {
@@ -612,6 +636,7 @@ private fun AppRoot(
                     Notifications.clearThread(activity, address)
                 }
                 val retention by Retention.policy.collectAsState()
+                val waiting by Scheduled.messages.collectAsState()
                 var askingKeepFor by remember { mutableStateOf(false) }
                 if (askingKeepFor) RetentionDialog(
                     policy = retention,
@@ -627,6 +652,20 @@ private fun AppRoot(
                 ChatScreen(
                     conversation = convo,
                     onAutoDelete = { askingKeepFor = true },
+                    scheduled = waiting.filter { it.conversationId == s.id },
+                    onSchedule = { body, at ->
+                        convo != null && schedule(
+                            ScheduledMessage(
+                                UUID.randomUUID().toString(), s.id, convo.title, body, at, convo.replySubscriptionId
+                            )
+                        )
+                    },
+                    // A new time is a new start: whatever happened to the old one is settled.
+                    onReschedule = { message, at ->
+                        schedule(message.copy(sendAt = at, attempted = false, told = false))
+                    },
+                    onSendScheduled = { Scheduler.send(activity, it.id); Scheduler.arm(activity) },
+                    onCancelScheduled = { Scheduled.remove(it.id); Scheduler.arm(activity) },
                     onBack = { pop() },
                     onSend = { body ->
                         if (convo != null) {

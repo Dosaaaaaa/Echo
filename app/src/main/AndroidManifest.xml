@@ -18,6 +18,10 @@
     <!-- Biometric unlock for the locker. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
+    <!-- Scheduled texts: a restart forgets every alarm, and this is how Echo hears about one in
+         time to set them again. Granted at install, with no prompt. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- Vault is a separate app. Without this Android 11 and later say it isn't installed, and
          the Vault tab could never appear. Naming one package is not a permission. -->
     <queries>
@@ -111,6 +115,17 @@
         <receiver
             android:name=".sms.SmsStatusReceiver"
             android:exported="false" />
+
+        <!-- Sends scheduled texts: woken by Echo's own alarm, and by the system after a restart or
+             an update, both of which lose alarms. Not exported: the system reaches it anyway. -->
+        <receiver
+            android:name=".sms.ScheduledSendReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Incoming MMS (required to be eligible as the default SMS app). -->
         <receiver

@@ -67,7 +67,7 @@ data class RetentionPolicy(val everywhere: Int = 0, val threads: Map<String, Int
  * err towards keeping:
  *
  *  - What it takes goes to [Trash] first, like any other deletion, for [Trash.KEEP_DAYS] days.
- *  - Pinned threads are left alone, and so is one with a reply half-typed in it.
+ *  - Pinned threads are left alone, and so is one with a reply half-typed or waiting to go.
  *  - **A text nobody has read is never old enough.** Its date comes from the sender's network,
  *    and one that arrives stamped 1970 would otherwise be gone before it was seen.
  *  - A setting that cannot be read means keep everything.
@@ -103,7 +103,12 @@ object Retention {
 
     /** What [policy] would delete from the archive as it stands. */
     fun dueNow(policy: RetentionPolicy, now: Long = System.currentTimeMillis()): Map<String, Set<String>> =
-        policy.due(MessageStore.conversations.value, Pins.pinned.value, Drafts.drafts.value, now)
+        policy.due(
+            MessageStore.conversations.value, Pins.pinned.value,
+            // A text waiting to go counts as a draft: it is still being said.
+            Drafts.drafts.value + Scheduled.messages.value.associate { it.conversationId to it.body },
+            now
+        )
 
     /**
      * Keeps a thread for good if the policy would take back what was just put back into it.

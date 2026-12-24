@@ -8,6 +8,7 @@ import android.telephony.SmsMessage
 import com.veil.messages.data.MessageStore
 import com.veil.messages.data.MsgStatus
 import com.veil.messages.data.SecureStore
+import com.veil.messages.util.Notifications
 
 /**
  * Where the radio reports back on a message Echo sent: once per part when it leaves the phone,
@@ -52,6 +53,9 @@ class SmsStatusReceiver : BroadcastReceiver() {
         SecureStore.init(context)
         MessageStore.load()
         MessageStore.advanceStatus(messageId, reported)
+        if (reported == MsgStatus.FAILED) {
+            intent.getStringExtra(EXTRA_TELL_IF_FAILED)?.let { Notifications.notifyNotSent(context, it) }
+        }
     }
 
     /**
@@ -85,5 +89,7 @@ class SmsStatusReceiver : BroadcastReceiver() {
         const val EXTRA_MESSAGE_ID = "com.veil.messages.extra.MESSAGE_ID"
         const val EXTRA_PART = "com.veil.messages.extra.PART"
         const val EXTRA_PART_COUNT = "com.veil.messages.extra.PART_COUNT"
+        /** The address to name in a notification if this fails. Absent when someone is watching. */
+        const val EXTRA_TELL_IF_FAILED = "com.veil.messages.extra.TELL_IF_FAILED"
     }
 }
