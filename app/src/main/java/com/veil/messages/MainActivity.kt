@@ -66,7 +66,6 @@ import com.veil.messages.lock.LockState
 import com.veil.messages.sms.SmsImporter
 import com.veil.messages.sms.Scheduler
 import com.veil.messages.sms.SmsSender
-import com.veil.messages.ui.ArchiveScreen
 import com.veil.messages.ui.ChatScreen
 import com.veil.messages.ui.ContactsScreen
 import com.veil.messages.ui.ConversationListScreen
@@ -126,7 +125,6 @@ private sealed interface Screen {
          */
         val draft = NewMessageDraft(addresses, body)
     }
-    data object Archive : Screen
     data object Settings : Screen
     data object Contacts : Screen
     data object Spam : Screen
@@ -212,6 +210,7 @@ private fun AppRoot(
     val echoBlocked by Blocklist.blocked.collectAsState()
     val phoneBlocked by SystemBlocklist.keys.collectAsState()
     val archivedIds by Archived.keys.collectAsState()
+    var inArchive by remember { mutableStateOf(false) }
     val mutedKeys by Muted.keys.collectAsState()
     val folders = remember(conversations, echoBlocked, phoneBlocked, archivedIds) {
         Folders.of(conversations, echoBlocked + phoneBlocked, archivedIds)
@@ -670,7 +669,8 @@ private fun AppRoot(
                 onOpenSpam = { push(Screen.Spam) },
                 onBlock = { block(it) },
                 archived = folders.archived,
-                onOpenArchive = { push(Screen.Archive) },
+                inArchive = inArchive,
+                onInArchive = { inArchive = it },
                 onArchive = { archive(it) },
                 onUnarchive = { unarchive(it) },
                 onToggleMute = { toggleMute(it) },
@@ -804,15 +804,6 @@ private fun AppRoot(
                 onOpen = { push(Screen.Chat(it)) },
                 onBack = { pop() },
                 onUnblock = { unblock(it) },
-                onDelete = { delete(it) },
-                snackbar = snackbar
-            )
-            is Screen.Archive -> ArchiveScreen(
-                conversations = folders.archived,
-                onOpen = { push(Screen.Chat(it)) },
-                onBack = { pop() },
-                onUnarchive = { unarchive(it) },
-                onToggleMute = { toggleMute(it) },
                 onDelete = { delete(it) },
                 snackbar = snackbar
             )

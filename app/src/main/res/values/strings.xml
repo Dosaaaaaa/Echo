@@ -178,6 +178,8 @@
 
     <!-- The archive: threads put away. A new text brings one back, unless its sender is muted. -->
     <string name="archive_title">Archived</string>
+    <!-- 1: how many unread messages are in there. -->
+    <string name="archive_chip_new">Archived · %1$d new</string>
     <string name="archive_subtitle">Out of your inbox, still in search</string>
     <string name="archive_action">Archive</string>
     <string name="unarchive_action">Move to inbox</string>

@@ -108,7 +108,9 @@ fun ConversationListScreen(
     onOpenSpam: () -> Unit = {},
     onBlock: (address: String) -> Unit = {},
     archived: List<Conversation> = emptyList(),
-    onOpenArchive: () -> Unit = {},
+    /** Showing what is archived instead of the inbox. Held above, to still be so after a thread. */
+    inArchive: Boolean = false,
+    onInArchive: (Boolean) -> Unit = {},
     onArchive: (conversationId: String) -> Unit = {},
     onUnarchive: (conversationId: String) -> Unit = {},
     onToggleMute: (address: String) -> Unit = {},
@@ -124,6 +126,7 @@ fun ConversationListScreen(
     var query by remember { mutableStateOf("") }
     val unreadTotal = conversations.sumOf { it.unreadCount }
     var unreadOnly by remember { mutableStateOf(false) }
+    val archivedUnread = archived.sumOf { it.unreadCount }
     // The last unread thread was just opened. An empty list under a filter would look like loss.
     LaunchedEffect(unreadTotal) { if (unreadTotal == 0) unreadOnly = false }
     val context = LocalContext.current
@@ -145,12 +148,12 @@ fun ConversationListScreen(
             (conversations + archived).associate { it.title to Contacts.nameFor(context, it.title) }
         }
     }
-    val matches = remember(conversations, names, query, unreadOnly) {
-        conversations.filter { (!unreadOnly || it.hasUnread) && matchesQuery(it, names[it.title].orEmpty(), query) }
+    val matches = remember(conversations, names, query, unreadOnly, inArchive) {
+        if (inArchive) emptyList() else conversations.filter { (!unreadOnly || it.hasUnread) && matchesQuery(it, names[it.title].orEmpty(), query) }
     }
-    // Archived threads only turn up when they are looked for.
-    val archivedMatches = remember(archived, names, query, unreadOnly) {
-        if (query.isBlank() || unreadOnly) emptyList()
+    // Archived threads only turn up when they are looked for, or switched to.
+    val archivedMatches = remember(archived, names, query, unreadOnly, inArchive) {
+        if (!inArchive && (query.isBlank() || unreadOnly)) emptyList()
         else archived.filter { matchesQuery(it, names[it.title].orEmpty(), query) }
     }
     val pinned = remember(matches, pinnedKeys) { matches.filter { Pins.keyFor(it.title) in pinnedKeys } }
@@ -162,6 +165,7 @@ fun ConversationListScreen(
 
     // Back closes an active search before it backs out of the inbox.
     BackHandler(enabled = unreadOnly) { unreadOnly = false }
+    BackHandler(enabled = inArchive) { onInArchive(false) }
     BackHandler(enabled = query.isNotEmpty()) { query = "" }
 
     GlassScaffold(
@@ -172,8 +176,12 @@ fun ConversationListScreen(
                 // shouting. Reads "premium dashboard" rather than "app".
                 AppHeader(
                     title = "Messages",
-                    subtitle = if (unreadTotal > 0) "$unreadTotal unread" else "All caught up",
-                    subtitleColor = if (unreadTotal > 0) Accent else SecondaryText,
+                    subtitle = when {
+                        inArchive -> stringResource(R.string.archive_subtitle)
+                        unreadTotal > 0 -> "$unreadTotal unread"
+                        else -> "All caught up"
+                    },
+                    subtitleColor = if (unreadTotal > 0 && !inArchive) Accent else SecondaryText,
                     actions = {
                         IconButton(onClick = onCompose) {
                             Icon(Icons.Filled.Edit, "New message", tint = Accent)
@@ -189,15 +197,27 @@ fun ConversationListScreen(
                         onValueChange = { query = it },
                         placeholder = "Search name, number or message"
                     )
-                    if (unreadTotal > 0) FilterChip(
-                        selected = unreadOnly,
-                        onClick = { unreadOnly = !unreadOnly },
-                        label = { Text(stringResource(R.string.inbox_unread_only)) },
-                        leadingIcon = if (unreadOnly) ({
-                            Icon(Icons.Filled.Check, null, Modifier.size(18.dp))
-                        }) else null,
-                        modifier = Modifier.padding(start = 16.dp)
-                    )
+                    // Both are always here, so neither moves under a thumb when the last unread
+                    // text is opened.
+                    Row(Modifier.padding(start = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        InboxChip(
+                            stringResource(R.string.inbox_unread_only), unreadOnly,
+                            enabled = unreadTotal > 0 || unreadOnly
+                        ) {
+                            unreadOnly = !unreadOnly
+                            onInArchive(false)
+                            scope.launch { listState.scrollToItem(0) }
+                        }
+                        InboxChip(
+                            if (archivedUnread > 0) stringResource(R.string.archive_chip_new, archivedUnread)
+                            else stringResource(R.string.archive_title),
+                            inArchive
+                        ) {
+                            unreadOnly = false
+                            onInArchive(!inArchive)
+                            scope.launch { listState.scrollToItem(0) }
+                        }
+                    }
                 }
             }
         },
@@ -207,6 +227,11 @@ fun ConversationListScreen(
             conversations.isEmpty() && spam.isEmpty() && archived.isEmpty() && deletedMessages == 0 ->
                 EmptyInbox(Modifier.padding(padding))
             matches.isEmpty() && archivedMatches.isEmpty() && query.isNotBlank() -> NoResults(Modifier.padding(padding), query)
+            inArchive && archived.isEmpty() -> EmptyFolder(
+                Icons.Filled.Archive,
+                stringResource(R.string.archive_empty_title), stringResource(R.string.archive_empty_body),
+                Modifier.padding(padding)
+            )
             else -> LazyColumn(
                 Modifier.fillMaxSize(),
                 state = listState,
@@ -250,7 +275,7 @@ fun ConversationListScreen(
                     }
                 }
                 if (archivedMatches.isNotEmpty()) {
-                    item(key = "archived-label") { SectionLabel(stringResource(R.string.archive_title)) }
+                    if (!inArchive) item(key = "archived-label") { SectionLabel(stringResource(R.string.archive_title)) }
                     items(archivedMatches, key = { it.id }) { convo ->
                         ConversationEntry(
                             convo = convo, isPinned = false, draft = drafts[convo.id].orEmpty(),
@@ -260,7 +285,7 @@ fun ConversationListScreen(
                         )
                     }
                 }
-                if (starred > 0 && query.isBlank()) {
+                if (starred > 0 && query.isBlank() && !inArchive) {
                     item(key = "starred") {
                         FolderEntry(
                             Icons.Filled.Star, stringResource(R.string.starred_title),
@@ -269,18 +294,10 @@ fun ConversationListScreen(
                         )
                     }
                 }
-                if (archived.isNotEmpty() && query.isBlank()) {
-                    item(key = "archive") {
-                        ThreadsEntry(
-                            Icons.Filled.Archive, stringResource(R.string.archive_title),
-                            archived, onOpenArchive, Modifier.animateItem()
-                        )
-                    }
-                }
                 // At the foot of the list: always there while Spam holds anything, never in
                 // the way of the threads that matter. Not a search result — search is for
                 // the inbox.
-                if (spam.isNotEmpty() && query.isBlank()) {
+                if (spam.isNotEmpty() && query.isBlank() && !inArchive) {
                     item(key = "spam") {
                         ThreadsEntry(
                             Icons.Filled.Block, stringResource(R.string.spam_title),
@@ -288,7 +305,7 @@ fun ConversationListScreen(
                         )
                     }
                 }
-                if (deletedMessages > 0 && query.isBlank()) {
+                if (deletedMessages > 0 && query.isBlank() && !inArchive) {
                     item(key = "deleted") {
                         FolderEntry(
                             Icons.Filled.DeleteOutline,
@@ -489,6 +506,17 @@ private fun SwipeActions(
     }
 }
 
+/** One of the switches under the search field. */
+@Composable
+private fun InboxChip(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) = FilterChip(
+    selected = selected, enabled = enabled, onClick = onClick, label = { Text(label) },
+    leadingIcon = if (selected) ({ Icon(Icons.Filled.Check, null, Modifier.size(18.dp)) }) else null,
+    // Material's own chosen chip is a shade off the page, fainter here than the ones not chosen.
+    colors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = Accent, selectedLabelColor = OnAccent, selectedLeadingIconColor = OnAccent
+    )
+)
+
 /** One inbox row on its own pane — shared by the inbox, Spam and the archive. */
 @Composable
 internal fun ConversationEntry(
@@ -679,7 +707,7 @@ private fun ConversationRow(
 }
 
 /**
- * The way into Spam or the archive. Quiet on purpose: a blocked number's texts arrive without a
+ * The way into Spam. Quiet on purpose: a blocked number's texts arrive without a
  * sound, and the inbox should not start nagging about them instead — but they are never out of
  * reach.
  */

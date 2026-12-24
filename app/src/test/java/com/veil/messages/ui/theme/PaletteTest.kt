@@ -76,7 +76,7 @@ class PaletteTest {
 
     /** A bar, over the worst that can scroll under it and before any blur has softened it. */
     private fun bars(c: EchoColors) = (page(c) + panes(c) + c.sent + AvatarColors)
-        .map { c.base.copy(alpha = c.barTint).compositeOver(it) }
+        .map { c.bar.copy(alpha = c.barTint).compositeOver(it) }
 
     private fun everythingReads(where: String, c: EchoColors, backs: List<Color>) = backs.forEach {
         check("$where text", c.text, it, 4.5f)

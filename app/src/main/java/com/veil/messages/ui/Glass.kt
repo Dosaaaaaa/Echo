@@ -25,6 +25,12 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.LinearGradientShader
+import androidx.compose.ui.graphics.Shader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -33,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.veil.messages.ui.theme.BarFill
 import com.veil.messages.ui.theme.BarTint
 import com.veil.messages.ui.theme.FieldOutline
 import com.veil.messages.ui.theme.GlassEdge
@@ -185,6 +192,9 @@ fun Modifier.frosted(shape: Shape): Modifier =
  * blurs what scrolls there. The blur alone would not keep a title readable with a solid bubble
  * passing under it, so it is tinted with the page's own colour, as strongly as PaletteTest needs.
  *
+ * A bar at the top melts into the page over its last [MELT] instead of ending in a line, so the
+ * header reads as part of the page. That strip is under the bar's content, never behind it.
+ *
  * [atFoot] is for a bar at the bottom of the screen, whose lit edge is its upper one.
  *
  * It also stops touches. With a list under the bar, a tap beside the title would otherwise go
@@ -192,24 +202,36 @@ fun Modifier.frosted(shape: Shape): Modifier =
  */
 @Composable
 fun Modifier.barBackdrop(atFoot: Boolean = false): Modifier {
-    val glass = if (GLASS) blurBehind() else background(MaterialTheme.colorScheme.background)
-    val edge = if (GLASS) FieldOutline.copy(alpha = 0.35f) else Color.Transparent
-    return glass.drawWithContent {
+    if (!GLASS) return background(MaterialTheme.colorScheme.background).pointerInput(Unit) {}
+    if (!atFoot) {
+        val melt = with(LocalDensity.current) { MELT.toPx() }
+        return blurBehind(remember(melt) { MeltAway(melt) }).pointerInput(Unit) {}.padding(bottom = MELT)
+    }
+    val edge = FieldOutline.copy(alpha = 0.18f)
+    return blurBehind().drawWithContent {
         drawContent()
-        // The thin lit edge, along whichever side faces the content.
-        val y = if (atFoot) 0f else size.height
-        drawLine(edge, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+        drawLine(edge, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx())
     }.pointerInput(Unit) {}
 }
 
+private val MELT = 20.dp
+
+/** Whole, but for the last [melt] pixels of its height, over which it fades to nothing. */
+private class MeltAway(private val melt: Float) : ShaderBrush() {
+    override fun createShader(size: Size): Shader = LinearGradientShader(
+        Offset(0f, (size.height - melt).coerceAtLeast(0f)), Offset(0f, size.height.coerceAtLeast(1f)),
+        listOf(Color.Black, Color.Transparent)
+    )
+}
+
 @Composable
-private fun Modifier.blurBehind(): Modifier {
-    val base = MaterialTheme.colorScheme.background
+private fun Modifier.blurBehind(fade: Brush? = null): Modifier {
+    val base = BarFill
     // Outside a GlassScaffold there is nothing to blur, and see-through would be unreadable.
     val haze = LocalHaze.current ?: return background(base)
     val tint = base.copy(alpha = BarTint)
     val style = remember(base, tint) {
         HazeStyle(backgroundColor = base, tints = listOf(HazeTint(tint)), blurRadius = 24.dp, noiseFactor = 0f)
     }
-    return hazeEffect(haze, style)
+    return hazeEffect(haze, style) { mask = fade }
 }

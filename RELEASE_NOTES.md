@@ -1,5 +1,15 @@
 # Echo — Release Notes
 
+## v1.17-echo — 25 December 2026
+
+### Changed
+
+- **Archived is one tap away.** It sits beside **Unread**, under the search box, and swaps your inbox
+  for what you have archived and back again. It is no longer at the bottom of the list.
+
+- **The top of the screen is part of the page.** It was a black block with a line under it; now it
+  fades into what is below.
+
 ## v1.16-echo — 25 December 2026
 
 ### Changed

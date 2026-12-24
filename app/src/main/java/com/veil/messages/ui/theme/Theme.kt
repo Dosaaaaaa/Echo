@@ -54,7 +54,9 @@ internal data class EchoColors(
     /** A pane of glass, top to bottom: its fill, and the thin edge that catches the light. */
     val sheen: List<Color>,
     val edge: List<Color>,
-    /** How much of the page's colour a bar lays over what it blurs. */
+    /** What a bar lays over what it blurs: the page as lit, not [base], or it is a black slab. */
+    val bar: Color,
+    /** How much of [bar]. */
     val barTint: Float
 )
 
@@ -76,6 +78,7 @@ internal val DarkChrome = EchoColors(
     glow = listOf(Color(0xFF353940), Color(0xFF24272C), Color(0xFF30343A)),
     sheen = listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.02f), Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.02f)),
     edge = listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.55f)),
+    bar = Color(0xFF1E2125),
     barTint = 0.76f
 )
 
@@ -97,6 +100,7 @@ internal val Aluminium = EchoColors(
     glow = listOf(Color(0xFFF9FAFB), Color(0xFFC6CBD2), Color(0xFFF1F3F5)),
     sheen = listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.35f), Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0.40f)),
     edge = listOf(Color.White, Color(0xFF8D949E), Color(0xFFB4BAC2), Color.White),
+    bar = Color(0xFFE6E9ED),
     barTint = 0.80f
 )
 
@@ -152,6 +156,9 @@ fun surfaceBrush(colors: List<Color>): Brush = Brush.linearGradient(colors)
 /** What an avatar is filled with: silver, with only a trace of the contact's own colour. */
 fun avatarFill(key: String): Brush =
     surfaceBrush(AvatarSilver.map { lerp(it, avatarColor(key), 0.20f) })
+
+val BarFill: Color
+    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.bar
 
 val BarTint: Float
     @Composable @ReadOnlyComposable get() = LocalEchoColors.current.barTint
