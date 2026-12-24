@@ -74,8 +74,8 @@ vanish; in Echo they stop interrupting you and are kept, quietly, where you can 
 - **Lock Echo from your quick settings.** Add the **Lock Echo** tile and it is one tap away.
 
 - **Echo gives back a permission.** It needs to read the texts already on your phone once, to bring
-  them in. After that, on Android 13 and later, it hands that permission back. Importing again asks
-  for it again.
+  them in. After that, on Android 13 and later, it asks your phone to take that permission back.
+  Some phones keep it for the default SMS app all the same. Importing again asks for it again.
 
 - **Add someone to your contacts** from the menu inside their conversation.
 

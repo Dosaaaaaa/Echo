@@ -1453,7 +1453,11 @@ the same repo has labelled phone lists, emails, a note and a favourite flag.
       when it could not read or could not keep the texts, and the "imported" flag is now set after
       the import rather than before, so a failed one is tried again. READ_SMS shares a permission
       group with receiving and sending, and Android 15 takes back only the one asked for, with Echo
-      as the default SMS app and without (emulator, 25 December 2026). Not seen on the phone.
+      as the default SMS app and without (emulator, 25 December 2026). **Not when the role itself
+      granted it** (`GRANTED_BY_ROLE`): Android marks it one-time and then keeps it. On the
+      developer's phone it was granted by hand. The minified build with READ_SMS gone still
+      receives, announces, files and replies, and a manual import gets it back. The hand-back
+      itself has not been seen on the phone.
 
 ---
 

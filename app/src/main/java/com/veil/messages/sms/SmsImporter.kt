@@ -74,7 +74,8 @@ object SmsImporter {
      *
      * Android takes it away once Echo has left the screen and its process is gone, and takes only
      * this one: receiving and sending are in the same group and stay, which was checked on
-     * Android 15 with Echo as the default SMS app and without. Before Android 13 an app cannot do
+     * Android 15 with Echo as the default SMS app and without. If the permission came with that
+     * role and not from a person, Android keeps it anyway, and no harm is done. Before Android 13 an app cannot do
      * this.
      */
     fun handBack(context: Context) {
