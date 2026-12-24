@@ -23,20 +23,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.veil.messages.R
 import com.veil.messages.data.BackupPayload
 import com.veil.messages.data.Retention
 import com.veil.messages.ui.theme.DangerRed
+import com.veil.messages.ui.theme.Positive
 import com.veil.messages.ui.theme.SecondaryText
-import com.veil.messages.ui.theme.iMessageGreen
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -160,7 +160,7 @@ fun RestoreConfirmDialog(
                 Text(
                     "Nothing on this phone is deleted. Anything you already have is skipped, " +
                         "and a reply you have half-typed is left alone.",
-                    fontSize = 13.sp, color = iMessageGreen, lineHeight = 18.sp
+                    fontSize = 13.sp, color = Positive, lineHeight = 18.sp
                 )
                 if (Retention.policy.value.everywhere != 0) {
                     Spacer(Modifier.height(10.dp))

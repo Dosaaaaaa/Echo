@@ -2,6 +2,7 @@ package com.veil.messages.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,18 +41,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.veil.messages.ui.theme.AccentGradient
+import com.veil.messages.ui.theme.Accent
+import com.veil.messages.ui.theme.FieldFill
+import com.veil.messages.ui.theme.FieldOutline
+import com.veil.messages.ui.theme.OnAccent
 import com.veil.messages.ui.theme.SecondaryText
-import com.veil.messages.ui.theme.iMessageBlue
 
 /**
  * The single header used across every screen so the app reads as one considered
@@ -77,7 +79,7 @@ fun AppHeader(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = iMessageBlue)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Accent)
                 }
                 Spacer(Modifier.weight(1f))
                 actions()
@@ -116,6 +118,10 @@ fun AppHeader(
 fun Modifier.barBackdrop(): Modifier = this
     .background(MaterialTheme.colorScheme.background)
     .pointerInput(Unit) {}
+
+/** Rounds a text field and draws the outline that sets it apart from the page. */
+@Composable
+fun Modifier.fieldEdge(shape: Shape): Modifier = clip(shape).border(1.dp, FieldOutline, shape)
 
 /**
  * A Scaffold's padding handed to a list as its contentPadding, where it used to be applied
@@ -173,7 +179,7 @@ fun SearchField(
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
-            .clip(RoundedCornerShape(14.dp)),
+            .fieldEdge(RoundedCornerShape(14.dp)),
         placeholder = { Text(placeholder, color = SecondaryText, fontSize = 15.sp) },
         singleLine = true,
         textStyle = LocalTextStyle.current.copy(fontSize = 15.sp),
@@ -188,8 +194,8 @@ fun SearchField(
             }
         },
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            focusedContainerColor = FieldFill,
+            unfocusedContainerColor = FieldFill,
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent,
             disabledIndicatorColor = Color.Transparent
@@ -247,15 +253,14 @@ fun SettingsGroup(
 }
 
 /**
- * The filled, gradient circular send button. It springs to life only when there is
- * something to send — the accent gradient and a subtle scale-in read as "ready". Shared
+ * The filled, circular send button. It springs to life only when there is
+ * something to send — the accent and a subtle scale-in read as "ready". Shared
  * by the chat composer and the new-message composer so both send in exactly one gesture.
  */
 @Composable
-fun GradientSendButton(enabled: Boolean, size: Int = 42, onSend: () -> Unit) {
+fun SendButton(enabled: Boolean, size: Int = 48, onSend: () -> Unit) {
     val scale by animateFloatAsState(if (enabled) 1f else 0.82f, label = "sendScale")
-    val background: Brush =
-        if (enabled) AccentGradient else SolidColor(MaterialTheme.colorScheme.surfaceVariant)
+    val background = if (enabled) Accent else MaterialTheme.colorScheme.surfaceVariant
     Box(
         Modifier.size(size.dp).scale(scale).clip(CircleShape).background(background)
             .clickable(enabled = enabled) { onSend() },
@@ -263,7 +268,7 @@ fun GradientSendButton(enabled: Boolean, size: Int = 42, onSend: () -> Unit) {
     ) {
         Icon(
             Icons.AutoMirrored.Filled.Send, "Send",
-            tint = if (enabled) Color.White else SecondaryText,
+            tint = if (enabled) OnAccent else SecondaryText,
             modifier = Modifier.size((size * 0.48f).dp)
         )
     }

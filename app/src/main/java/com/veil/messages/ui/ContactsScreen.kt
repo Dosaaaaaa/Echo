@@ -29,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -42,12 +41,13 @@ import com.veil.messages.data.ContactStore
 import com.veil.messages.data.PhoneNumbers
 import com.veil.messages.data.Pins
 import com.veil.messages.lock.LockState
+import com.veil.messages.ui.theme.Accent
 import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.Divider
+import com.veil.messages.ui.theme.OnAvatar
+import com.veil.messages.ui.theme.Positive
 import com.veil.messages.ui.theme.SecondaryText
-import com.veil.messages.ui.theme.avatarGradient
-import com.veil.messages.ui.theme.iMessageBlue
-import com.veil.messages.ui.theme.iMessageGreen
+import com.veil.messages.ui.theme.avatarColor
 import com.veil.messages.util.Contacts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -124,16 +124,16 @@ fun ContactsScreen(
                         if (loadingImport) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(22.dp),
-                                strokeWidth = 2.dp, color = iMessageBlue
+                                strokeWidth = 2.dp, color = Accent
                             )
                             Spacer(Modifier.width(12.dp))
                         } else {
                             IconButton(onClick = { importFromPhone() }) {
-                                Icon(Icons.Filled.PersonAddAlt, "Import from phone contacts", tint = iMessageBlue)
+                                Icon(Icons.Filled.PersonAddAlt, "Import from phone contacts", tint = Accent)
                             }
                         }
                         IconButton(onClick = { creating = true }) {
-                            Icon(Icons.Filled.Add, "Add contact", tint = iMessageBlue)
+                            Icon(Icons.Filled.Add, "Add contact", tint = Accent)
                         }
                     }
                 )
@@ -291,7 +291,7 @@ private fun PrivacyNote() {
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Filled.Lock, null, tint = iMessageGreen, modifier = Modifier.size(18.dp))
+        Icon(Icons.Filled.Lock, null, tint = Positive, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text(
             "Stored encrypted on this device only — never synced or uploaded.",
@@ -348,12 +348,12 @@ private fun ContactRow(
             Modifier.size(48.dp)
                 .shadow(4.dp, CircleShape)
                 .clip(CircleShape)
-                .background(avatarGradient(display)),
+                .background(avatarColor(display)),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 contact.name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
-                color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold
+                color = OnAvatar, fontSize = 20.sp, fontWeight = FontWeight.SemiBold
             )
         }
         Spacer(Modifier.width(12.dp))
@@ -371,7 +371,7 @@ private fun ContactRow(
             Icon(
                 if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                 if (isPinned) "Unpin from top" else "Pin to top",
-                tint = if (isPinned) iMessageBlue else SecondaryText
+                tint = if (isPinned) Accent else SecondaryText
             )
         }
         Box {

@@ -12,13 +12,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.veil.messages.ui.theme.Accent
+import com.veil.messages.ui.theme.DangerRed
+import com.veil.messages.ui.theme.OnAccent
 import com.veil.messages.ui.theme.SecondaryText
-import com.veil.messages.ui.theme.iMessageBlue
 
 /** Shown after unlock when the SMS permissions haven't been granted yet. */
 @Composable
@@ -43,10 +44,10 @@ fun PermissionScreen(
             verticalArrangement = Arrangement.Center
         ) {
             Box(
-                Modifier.size(72.dp).clip(CircleShape).background(iMessageBlue),
+                Modifier.size(72.dp).clip(CircleShape).background(Accent),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.Sms, null, tint = Color.White, modifier = Modifier.size(38.dp))
+                Icon(Icons.Filled.Sms, null, tint = OnAccent, modifier = Modifier.size(38.dp))
             }
             Spacer(Modifier.height(20.dp))
             Text("Allow text messages", fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -71,7 +72,7 @@ fun PermissionScreen(
             if (permanentlyDenied) {
                 Text(
                     "Or enable it manually: app info ▸ ⋮ ▸ Allow restricted settings ▸ Permissions ▸ SMS.",
-                    fontSize = 13.sp, color = Color(0xFFFF3B30), textAlign = TextAlign.Center
+                    fontSize = 13.sp, color = DangerRed, textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {

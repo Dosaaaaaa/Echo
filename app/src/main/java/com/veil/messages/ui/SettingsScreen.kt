@@ -1,5 +1,6 @@
 package com.veil.messages.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -8,8 +9,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Message
-import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
@@ -25,37 +26,36 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import android.widget.Toast
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.veil.messages.R
-import com.veil.messages.data.KeepFor
-import com.veil.messages.data.Retention
 import com.veil.messages.data.Backup
+import com.veil.messages.data.KeepFor
 import com.veil.messages.data.QuickReplies
+import com.veil.messages.data.Retention
 import com.veil.messages.debug.DebugTools
 import com.veil.messages.lock.LockState
+import com.veil.messages.ui.theme.Accent
 import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.Divider
+import com.veil.messages.ui.theme.Positive
 import com.veil.messages.ui.theme.SecondaryText
-import com.veil.messages.ui.theme.iMessageBlue
-import com.veil.messages.ui.theme.iMessageGreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,14 +101,14 @@ fun SettingsScreen(
             // --- Privacy posture ------------------------------------------------
             SettingsGroup(caption = "Privacy") {
                 InfoRow(
-                    icon = Icons.Filled.Shield, iconTint = iMessageGreen,
+                    icon = Icons.Filled.Shield, iconTint = Positive,
                     title = "Private by design",
                     body = "Messages and your passcode are encrypted on this device " +
                         "(AES-256, hardware-backed). No Google services, no analytics, no cloud."
                 )
                 RowDivider()
                 InfoRow(
-                    icon = Icons.Filled.CloudOff, iconTint = iMessageBlue,
+                    icon = Icons.Filled.CloudOff, iconTint = Accent,
                     title = "Fully offline",
                     body = "This app has no INTERNET permission. Texts arrive over the cellular " +
                         "radio and never leave your phone."
@@ -121,13 +121,13 @@ fun SettingsScreen(
             SettingsGroup(caption = "Messages") {
                 if (isDefaultSmsApp) {
                     InfoRow(
-                        icon = Icons.Filled.CheckCircle, iconTint = iMessageGreen,
+                        icon = Icons.Filled.CheckCircle, iconTint = Positive,
                         title = "Default SMS app",
                         body = "Echo is receiving your text messages."
                     )
                 } else {
                     ActionRow(
-                        icon = Icons.AutoMirrored.Filled.Message, iconTint = iMessageBlue,
+                        icon = Icons.AutoMirrored.Filled.Message, iconTint = Accent,
                         title = "Set as default SMS app",
                         subtitle = "Recommended — many phones only deliver texts to the default app.",
                         onClick = onSetDefaultSmsApp
@@ -135,14 +135,14 @@ fun SettingsScreen(
                 }
                 RowDivider()
                 ActionRow(
-                    icon = Icons.Filled.Download, iconTint = iMessageBlue,
+                    icon = Icons.Filled.Download, iconTint = Accent,
                     title = "Import existing texts",
                     subtitle = "Copy the SMS history already on your phone. Duplicates are skipped.",
                     onClick = onImportExisting
                 )
                 RowDivider()
                 ActionRow(
-                    icon = Icons.Filled.AutoDelete, iconTint = iMessageBlue,
+                    icon = Icons.Filled.AutoDelete, iconTint = Accent,
                     title = stringResource(R.string.retention_title),
                     subtitle = keepForLabel(KeepFor.of(retention.everywhere)),
                     onClick = { askingKeepFor = true },
@@ -158,7 +158,7 @@ fun SettingsScreen(
             // only way a history survives a lost phone.
             SettingsGroup(caption = "Backup") {
                 ActionRow(
-                    icon = Icons.Filled.Backup, iconTint = iMessageBlue,
+                    icon = Icons.Filled.Backup, iconTint = Accent,
                     title = "Export encrypted backup",
                     subtitle = "Save your messages, contacts and settings to one encrypted " +
                         "file. Echo keeps no other copy — if this phone is lost, this file " +
@@ -167,7 +167,7 @@ fun SettingsScreen(
                 )
                 RowDivider()
                 ActionRow(
-                    icon = Icons.Filled.Restore, iconTint = iMessageBlue,
+                    icon = Icons.Filled.Restore, iconTint = Accent,
                     title = "Restore from backup",
                     subtitle = "Merge a backup file into this phone. Nothing here is deleted — " +
                         "anything you already have is skipped.",
@@ -180,7 +180,7 @@ fun SettingsScreen(
             // --- Contacts -------------------------------------------------------
             SettingsGroup(caption = "Contacts") {
                 ActionRow(
-                    icon = Icons.Filled.People, iconTint = iMessageBlue,
+                    icon = Icons.Filled.People, iconTint = Accent,
                     title = "Manage contacts",
                     subtitle = "A private address book, encrypted on this device. No system access, no sync.",
                     onClick = onManageContacts,
@@ -198,7 +198,7 @@ fun SettingsScreen(
             // --- Security -------------------------------------------------------
             SettingsGroup(caption = "Security") {
                 ActionRow(
-                    icon = Icons.Filled.Lock, iconTint = iMessageBlue,
+                    icon = Icons.Filled.Lock, iconTint = Accent,
                     title = "Change passcode",
                     onClick = onChangePin,
                     chevron = true
@@ -517,7 +517,7 @@ private fun QuickRepliesSection() {
             ) {
                 Icon(
                     Icons.Filled.Add, "Add reply",
-                    tint = if (newReply.isNotBlank()) iMessageBlue else SecondaryText
+                    tint = if (newReply.isNotBlank()) Accent else SecondaryText
                 )
             }
         }
@@ -536,7 +536,7 @@ private fun AutoLockSection() {
 
     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Schedule, null, tint = iMessageBlue, modifier = Modifier.size(22.dp))
+            Icon(Icons.Filled.Schedule, null, tint = Accent, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(14.dp))
             Column {
                 Text("Auto-lock", fontSize = 16.sp, fontWeight = FontWeight.Medium)

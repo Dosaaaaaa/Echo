@@ -2,9 +2,9 @@
 <resources>
     <!--
         What the window shows before Compose draws its first frame: the starting window on a
-        cold launch, and the moment after it. The same colour as LightColors.background in
-        ui/theme/Theme.kt, and the night one is DarkColors.background. Change one, change both,
+        cold launch, and the moment after it. The same colour as DaylightIndigo.base in
+        ui/theme/Theme.kt, and the night one is MidnightIndigo.base. Change one, change both,
         or every launch flashes the old colour.
     -->
-    <color name="window_background">#FFFBFBFD</color>
+    <color name="window_background">#FFF6F7FC</color>
 </resources>

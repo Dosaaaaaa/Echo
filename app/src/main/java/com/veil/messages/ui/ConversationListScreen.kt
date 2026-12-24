@@ -40,9 +40,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.veil.messages.R
@@ -54,12 +54,13 @@ import com.veil.messages.data.Muted
 import com.veil.messages.data.PhoneNumbers
 import com.veil.messages.data.Pins
 import com.veil.messages.data.Trash
-import com.veil.messages.ui.theme.AccentGradient
+import com.veil.messages.ui.theme.Accent
 import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.Divider
+import com.veil.messages.ui.theme.OnAccent
+import com.veil.messages.ui.theme.OnAvatar
 import com.veil.messages.ui.theme.SecondaryText
-import com.veil.messages.ui.theme.avatarGradient
-import com.veil.messages.ui.theme.iMessageBlue
+import com.veil.messages.ui.theme.avatarColor
 import com.veil.messages.util.Contacts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -137,16 +138,16 @@ fun ConversationListScreen(
                 AppHeader(
                     title = "Messages",
                     subtitle = if (unreadTotal > 0) "$unreadTotal unread" else "All caught up",
-                    subtitleColor = if (unreadTotal > 0) iMessageBlue else SecondaryText,
+                    subtitleColor = if (unreadTotal > 0) Accent else SecondaryText,
                     actions = {
                         IconButton(onClick = onContacts) {
-                            Icon(Icons.Filled.People, "Contacts", tint = iMessageBlue)
+                            Icon(Icons.Filled.People, "Contacts", tint = Accent)
                         }
                         IconButton(onClick = onCompose) {
-                            Icon(Icons.Filled.Edit, "New message", tint = iMessageBlue)
+                            Icon(Icons.Filled.Edit, "New message", tint = Accent)
                         }
                         IconButton(onClick = onSettings) {
-                            Icon(Icons.Filled.Settings, "Settings", tint = iMessageBlue)
+                            Icon(Icons.Filled.Settings, "Settings", tint = Accent)
                         }
                     }
                 )
@@ -410,7 +411,7 @@ private fun ConversationRow(
     // the eye, never enough to look like a highlight. Animated so a thread
     // settling to "read" fades out gracefully instead of snapping.
     val rowTint by animateColorAsState(
-        targetValue = if (unread) iMessageBlue.copy(alpha = 0.06f) else Color.Transparent,
+        targetValue = if (unread) Accent.copy(alpha = 0.06f) else Color.Transparent,
         label = "rowTint"
     )
 
@@ -426,7 +427,7 @@ private fun ConversationRow(
         // the same grid — the quiet, deliberate look of a premium inbox.
         Box(Modifier.width(12.dp), contentAlignment = Alignment.Center) {
             if (unread) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(AccentGradient))
+                Box(Modifier.size(8.dp).clip(CircleShape).background(Accent))
             }
         }
         Avatar(name)
@@ -441,9 +442,10 @@ private fun ConversationRow(
             Spacer(Modifier.height(3.dp))
             // An unsent draft takes over the preview line — it's the thing the user still
             // has to finish, and it's easy to forget a half-written reply otherwise.
-            val preview = remember(draft, convo.lastMessage?.body) {
+            val draftColor = Accent
+            val preview = remember(draft, convo.lastMessage?.body, draftColor) {
                 if (draft.isNotBlank()) buildAnnotatedString {
-                    withStyle(SpanStyle(color = iMessageBlue, fontWeight = FontWeight.Medium)) {
+                    withStyle(SpanStyle(color = draftColor, fontWeight = FontWeight.Medium)) {
                         append("Draft: ")
                     }
                     append(draft.replace("\n", " "))
@@ -478,7 +480,7 @@ private fun ConversationRow(
                 }
                 Text(
                     Format.stamp(convo.lastTimestamp), fontSize = 12.sp,
-                    color = if (unread) iMessageBlue else SecondaryText,
+                    color = if (unread) Accent else SecondaryText,
                     fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal
                 )
             }
@@ -540,20 +542,20 @@ private fun FolderEntry(
     }
 }
 
-/** The unread count, set in a gradient pill — the inbox's one moment of colour. */
+/** The unread count, set in an accent pill — the inbox's one moment of colour. */
 @Composable
 private fun UnreadBadge(count: Int) {
     Box(
         Modifier
             .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
             .clip(CircleShape)
-            .background(AccentGradient)
+            .background(Accent)
             .padding(horizontal = 7.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             if (count > 99) "99+" else count.toString(),
-            color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold
+            color = OnAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold
         )
     }
 }
@@ -564,12 +566,12 @@ internal fun Avatar(title: String) {
         Modifier.size(52.dp)
             .shadow(4.dp, CircleShape)
             .clip(CircleShape)
-            .background(avatarGradient(title)),
+            .background(avatarColor(title)),
         contentAlignment = Alignment.Center
     ) {
         Text(
             title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
-            color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold
+            color = OnAvatar, fontSize = 21.sp, fontWeight = FontWeight.SemiBold
         )
     }
 }

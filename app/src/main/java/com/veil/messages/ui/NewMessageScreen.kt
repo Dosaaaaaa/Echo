@@ -24,18 +24,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.veil.messages.data.ContactStore
+import com.veil.messages.ui.theme.Accent
 import com.veil.messages.ui.theme.Divider
+import com.veil.messages.ui.theme.FieldFill
+import com.veil.messages.ui.theme.OnAvatar
+import com.veil.messages.ui.theme.Positive
 import com.veil.messages.ui.theme.SecondaryText
-import com.veil.messages.ui.theme.avatarGradient
-import com.veil.messages.ui.theme.iMessageBlue
-import com.veil.messages.ui.theme.iMessageGreen
+import com.veil.messages.ui.theme.avatarColor
 
 /**
  * What has been typed into a New Message screen: the recipients committed as chips, the number
@@ -147,11 +149,11 @@ fun NewMessageScreen(
                         )
                         if (number.isNotBlank()) {
                             IconButton(onClick = { commitTyped() }) {
-                                Icon(Icons.Filled.Add, "Add this number", tint = iMessageBlue)
+                                Icon(Icons.Filled.Add, "Add this number", tint = Accent)
                             }
                         }
                         IconButton(onClick = { showPicker = true }) {
-                            Icon(Icons.Filled.Contacts, "Pick from your contacts", tint = iMessageBlue)
+                            Icon(Icons.Filled.Contacts, "Pick from your contacts", tint = Accent)
                         }
                     }
 
@@ -187,19 +189,19 @@ fun NewMessageScreen(
                 TextField(
                     value = body,
                     onValueChange = { body = it },
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(22.dp)),
+                    modifier = Modifier.weight(1f).fieldEdge(RoundedCornerShape(22.dp)),
                     placeholder = { Text("Text Message", color = SecondaryText) },
                     maxLines = 5,
                     colors = TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        focusedContainerColor = FieldFill,
+                        unfocusedContainerColor = FieldFill,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
                         disabledIndicatorColor = Color.Transparent
                     )
                 )
                 Spacer(Modifier.width(8.dp))
-                GradientSendButton(
+                SendButton(
                     enabled = effective.isNotEmpty() && body.isNotBlank(),
                     onSend = { onSend(effective, body.trim()) }
                 )
@@ -213,45 +215,45 @@ fun NewMessageScreen(
 private fun RecipientChip(number: String, onRemove: () -> Unit) {
     val label = rememberDisplayName(number)
     Surface(
-        color = iMessageBlue.copy(alpha = 0.12f),
+        color = Accent.copy(alpha = 0.12f),
         shape = CircleShape
     ) {
         Row(
-            Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            Modifier.padding(start = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 label,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
-                color = iMessageBlue,
+                color = Accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 200.dp)
             )
-            Spacer(Modifier.width(4.dp))
+            // The whole end of the chip removes it. The cross alone was a 20 dp target.
             Box(
-                Modifier.size(20.dp).clip(CircleShape).clickable { onRemove() },
+                Modifier.size(48.dp).clip(CircleShape).clickable { onRemove() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.Close, "Remove", tint = iMessageBlue, modifier = Modifier.size(15.dp))
+                Icon(Icons.Filled.Close, "Remove", tint = Accent, modifier = Modifier.size(15.dp))
             }
         }
     }
 }
 
-/** A living preview of who the message will go to: gradient avatar, resolved name, and a privacy note. */
+/** A living preview of who the message will go to: avatar, resolved name, and a privacy note. */
 @Composable
 private fun RecipientPreview(number: String) {
     val name = rememberDisplayName(number)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(88.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(avatarGradient(name)),
+            Modifier.size(88.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(avatarColor(name)),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
-                color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.SemiBold
+                color = OnAvatar, fontSize = 34.sp, fontWeight = FontWeight.SemiBold
             )
         }
         Spacer(Modifier.height(14.dp))
@@ -277,10 +279,10 @@ private fun MultiRecipientPreview(numbers: List<String>) {
         modifier = Modifier.padding(horizontal = 24.dp)
     ) {
         Box(
-            Modifier.size(88.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(avatarGradient("group ${numbers.size}")),
+            Modifier.size(88.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(avatarColor("group ${numbers.size}")),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Filled.Group, null, tint = Color.White, modifier = Modifier.size(40.dp))
+            Icon(Icons.Filled.Group, null, tint = OnAvatar, modifier = Modifier.size(40.dp))
         }
         Spacer(Modifier.height(14.dp))
         Text("${numbers.size} recipients", style = MaterialTheme.typography.titleLarge)
@@ -303,7 +305,7 @@ private fun MultiRecipientPreview(numbers: List<String>) {
 @Composable
 private fun PrivacyFootnote() {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Filled.Lock, null, tint = iMessageGreen, modifier = Modifier.size(14.dp))
+        Icon(Icons.Filled.Lock, null, tint = Positive, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
         Text("SMS · stored encrypted on this device", fontSize = 12.sp, color = SecondaryText)
     }
@@ -350,12 +352,12 @@ private fun ContactPickerScreen(
             AppHeader(
                 title = "Add recipients",
                 subtitle = if (selected.isEmpty()) "Choose one or more" else "${selected.size} selected",
-                subtitleColor = if (selected.isEmpty()) SecondaryText else iMessageBlue,
+                subtitleColor = if (selected.isEmpty()) SecondaryText else Accent,
                 onBack = onBack,
                 modifier = Modifier.barBackdrop(),
                 actions = {
                     TextButton(onClick = { onDone(selected.toList()) }) {
-                        Text("Done", fontWeight = FontWeight.SemiBold, color = iMessageBlue)
+                        Text("Done", fontWeight = FontWeight.SemiBold, color = Accent)
                     }
                 }
             )
@@ -390,12 +392,12 @@ private fun ContactPickerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            Modifier.size(44.dp).clip(CircleShape).background(avatarGradient(c.name.ifBlank { c.number })),
+                            Modifier.size(44.dp).clip(CircleShape).background(avatarColor(c.name.ifBlank { c.number })),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 c.name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
-                                color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold
+                                color = OnAvatar, fontSize = 18.sp, fontWeight = FontWeight.SemiBold
                             )
                         }
                         Spacer(Modifier.width(12.dp))

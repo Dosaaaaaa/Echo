@@ -19,14 +19,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,9 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -61,12 +59,14 @@ import com.veil.messages.data.Message
 import com.veil.messages.data.MsgStatus
 import com.veil.messages.data.QuickReplies
 import com.veil.messages.data.Trash
-import com.veil.messages.ui.theme.AccentGradient
+import com.veil.messages.ui.theme.Accent
 import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.Divider
+import com.veil.messages.ui.theme.FieldFill
+import com.veil.messages.ui.theme.OnAccent
+import com.veil.messages.ui.theme.OnAvatar
 import com.veil.messages.ui.theme.SecondaryText
-import com.veil.messages.ui.theme.avatarGradient
-import com.veil.messages.ui.theme.iMessageBlue
+import com.veil.messages.ui.theme.avatarColor
 import com.veil.messages.util.Clip
 import com.veil.messages.util.SmsLength
 import kotlinx.coroutines.Job
@@ -180,7 +180,7 @@ fun ChatScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = { selection = emptySet() }) {
-                            Icon(Icons.Filled.Close, "Cancel selection", tint = iMessageBlue)
+                            Icon(Icons.Filled.Close, "Cancel selection", tint = Accent)
                         }
                         Text(
                             "${selection.size} selected",
@@ -198,7 +198,7 @@ fun ChatScreen(
                             }
                             selection = emptySet()
                         }) {
-                            Icon(Icons.Filled.ContentCopy, "Copy selected", tint = iMessageBlue)
+                            Icon(Icons.Filled.ContentCopy, "Copy selected", tint = Accent)
                         }
                         IconButton(onClick = { pendingDelete = selection }) {
                             Icon(Icons.Filled.Delete, "Delete selected", tint = DangerRed)
@@ -210,17 +210,17 @@ fun ChatScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = iMessageBlue)
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Accent)
                         }
                         if (conversation != null) {
                             // A small avatar anchors the thread and echoes the inbox row.
                             Box(
-                                Modifier.size(36.dp).clip(CircleShape).background(avatarGradient(title)),
+                                Modifier.size(36.dp).clip(CircleShape).background(avatarColor(title)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
-                                    color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold
+                                    color = OnAvatar, fontSize = 16.sp, fontWeight = FontWeight.SemiBold
                                 )
                             }
                             Spacer(Modifier.width(10.dp))
@@ -238,12 +238,12 @@ fun ChatScreen(
                         if (conversation != null) {
                             Box {
                                 IconButton(onClick = { menuOpen = true }) {
-                                    Icon(Icons.Filled.MoreVert, "More", tint = iMessageBlue)
+                                    Icon(Icons.Filled.MoreVert, "More", tint = Accent)
                                 }
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                     DropdownMenuItem(
                                         text = { Text("Select messages") },
-                                        leadingIcon = { Icon(Icons.Filled.ContentCopy, null, tint = iMessageBlue) },
+                                        leadingIcon = { Icon(Icons.Filled.ContentCopy, null, tint = Accent) },
                                         onClick = {
                                             menuOpen = false
                                             messages.lastOrNull()?.let { selection = setOf(it.id) }
@@ -255,20 +255,20 @@ fun ChatScreen(
                                             text = {
                                                 Text(stringResource(if (muted) R.string.unmute_action else R.string.mute_action))
                                             },
-                                            leadingIcon = { Icon(Icons.Filled.NotificationsOff, null, tint = iMessageBlue) },
+                                            leadingIcon = { Icon(Icons.Filled.NotificationsOff, null, tint = Accent) },
                                             onClick = { menuOpen = false; onToggleMute() }
                                         )
                                         DropdownMenuItem(
                                             text = {
                                                 Text(stringResource(if (archived) R.string.unarchive_action else R.string.archive_action))
                                             },
-                                            leadingIcon = { Icon(Icons.Filled.Archive, null, tint = iMessageBlue) },
+                                            leadingIcon = { Icon(Icons.Filled.Archive, null, tint = Accent) },
                                             onClick = { menuOpen = false; onToggleArchive() }
                                         )
                                     }
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.retention_menu)) },
-                                        leadingIcon = { Icon(Icons.Filled.AutoDelete, null, tint = iMessageBlue) },
+                                        leadingIcon = { Icon(Icons.Filled.AutoDelete, null, tint = Accent) },
                                         onClick = { menuOpen = false; onAutoDelete() }
                                     )
                                     // Echo can take back only its own blocks; one made in the
@@ -279,7 +279,7 @@ fun ChatScreen(
                                             text = {
                                                 Text(stringResource(if (blocking) R.string.block_action else R.string.unblock_action))
                                             },
-                                            leadingIcon = { Icon(Icons.Filled.Block, null, tint = iMessageBlue) },
+                                            leadingIcon = { Icon(Icons.Filled.Block, null, tint = Accent) },
                                             onClick = {
                                                 menuOpen = false
                                                 if (blocking) confirmBlock = true else onUnblock()
@@ -331,20 +331,20 @@ fun ChatScreen(
                         TextField(
                             value = draft,
                             onValueChange = { draft = it },
-                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(22.dp)),
+                            modifier = Modifier.weight(1f).fieldEdge(RoundedCornerShape(22.dp)),
                             placeholder = { Text("Message", color = SecondaryText) },
                             maxLines = 5,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                             colors = TextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                focusedContainerColor = FieldFill,
+                                unfocusedContainerColor = FieldFill,
                                 focusedIndicatorColor = Color.Transparent,
                                 unfocusedIndicatorColor = Color.Transparent,
                                 disabledIndicatorColor = Color.Transparent
                             )
                         )
                         Spacer(Modifier.width(8.dp))
-                        GradientSendButton(
+                        SendButton(
                             enabled = draft.isNotBlank(),
                             onSend = {
                                 val body = draft.trim()
@@ -440,7 +440,7 @@ fun ChatScreen(
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     if (msg.canResend) {
-                        SheetItem(stringResource(R.string.msg_resend), iMessageBlue) {
+                        SheetItem(stringResource(R.string.msg_resend), Accent) {
                             resend(msg)
                             actionsFor = null
                         }
@@ -559,9 +559,8 @@ private fun MessageBubble(
     modifier: Modifier = Modifier
 ) {
     val isOut = !msg.incoming
-    val textColor = if (isOut) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-    val background: Brush =
-        if (isOut) AccentGradient else SolidColor(MaterialTheme.colorScheme.surfaceVariant)
+    val textColor = if (isOut) OnAccent else MaterialTheme.colorScheme.onSurfaceVariant
+    val background = if (isOut) Accent else MaterialTheme.colorScheme.surfaceVariant
 
     // Round on all corners; only the last bubble of a run grows a tail on the
     // sender's side. Stacked bubbles then read as one calm unit.
@@ -576,13 +575,13 @@ private fun MessageBubble(
     // Codes, links and numbers are underlined so it's visible there's something to grab,
     // and hit-tested against the laid-out text so a double tap copies only that run.
     val tokens = remember(msg.body) { Linkify.tokens(msg.body) }
-    val linkColor = if (isOut) Color.White else iMessageBlue
+    val linkColor = if (isOut) OnAccent else Accent
     val body = remember(msg.body, tokens, linkColor) { highlight(msg.body, tokens, linkColor) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
 
     Box(
         modifier.fillMaxWidth()
-            .background(if (selected) iMessageBlue.copy(alpha = 0.12f) else Color.Transparent)
+            .background(if (selected) Accent.copy(alpha = 0.12f) else Color.Transparent)
     ) {
         Column(
             Modifier.fillMaxWidth()
@@ -643,7 +642,7 @@ private fun MessageBubble(
                 Text(
                     stringResource(R.string.msg_resend_hint),
                     fontSize = 11.sp,
-                    color = iMessageBlue,
+                    color = Accent,
                     modifier = Modifier.padding(horizontal = 6.dp).padding(bottom = 3.dp)
                 )
             }

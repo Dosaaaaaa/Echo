@@ -18,20 +18,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.veil.messages.R
 import com.veil.messages.lock.LockState
-import com.veil.messages.ui.theme.AccentGradient
+import com.veil.messages.ui.theme.Accent
 import com.veil.messages.ui.theme.DangerRed
+import com.veil.messages.ui.theme.OnAccent
 import com.veil.messages.ui.theme.SecondaryText
-import com.veil.messages.ui.theme.iMessageBlue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -215,11 +214,11 @@ private fun LockBranding(title: String, compact: Boolean) {
     val badge = if (compact) 48.dp else 64.dp
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(badge).clip(CircleShape).background(AccentGradient),
+            Modifier.size(badge).clip(CircleShape).background(Accent),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                Icons.Filled.Lock, contentDescription = null, tint = Color.White,
+                Icons.Filled.Lock, contentDescription = null, tint = OnAccent,
                 modifier = Modifier.size(badge / 2)
             )
         }
@@ -241,7 +240,7 @@ private fun PinDots(filled: Int) {
             Box(
                 Modifier.size(16.dp).clip(CircleShape)
                     .then(
-                        if (i < filled) Modifier.background(AccentGradient)
+                        if (i < filled) Modifier.background(Accent)
                         else Modifier.border(1.5.dp, SecondaryText.copy(alpha = 0.5f), CircleShape)
                     )
             )
@@ -282,25 +281,32 @@ private fun Keypad(
             horizontalArrangement = Arrangement.spacedBy(hGap),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // bottom-left: biometric (only when unlocking an existing PIN)
-            Box(Modifier.size(keySize), contentAlignment = Alignment.Center) {
+            // bottom-left: biometric (only when unlocking an existing PIN). Both corners answer
+            // across the whole key, as the digits do, and not just where the icon is drawn.
+            Box(
+                Modifier.size(keySize).clip(CircleShape).clickable(enabled = showBiometric) { onBiometric() },
+                contentAlignment = Alignment.Center
+            ) {
                 if (showBiometric) {
                     Icon(
                         Icons.Filled.Fingerprint,
                         contentDescription = stringResource(R.string.lock_biometric),
-                        tint = iMessageBlue,
-                        modifier = Modifier.size(keySize / 2).clickable { onBiometric() }
+                        tint = Accent,
+                        modifier = Modifier.size(keySize / 2)
                     )
                 }
             }
             KeypadButton("0", keySize) { onDigit("0") }
-            Box(Modifier.size(keySize), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(keySize).clip(CircleShape).clickable(enabled = showBackspace) { onBackspace() },
+                contentAlignment = Alignment.Center
+            ) {
                 if (showBackspace) {
                     Icon(
                         Icons.AutoMirrored.Filled.Backspace,
                         contentDescription = stringResource(R.string.lock_delete_digit),
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(keySize / 2.6f).clickable { onBackspace() }
+                        modifier = Modifier.size(keySize / 2.6f)
                     )
                 }
             }

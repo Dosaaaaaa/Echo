@@ -39,10 +39,10 @@ import androidx.compose.ui.unit.sp
 import com.veil.messages.R
 import com.veil.messages.data.Deleted
 import com.veil.messages.data.Trash
+import com.veil.messages.ui.theme.Accent
 import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.Divider
 import com.veil.messages.ui.theme.SecondaryText
-import com.veil.messages.ui.theme.iMessageBlue
 
 /**
  * What was deleted in the last thirty days, one row per deletion, each with the time it has left.
@@ -72,7 +72,7 @@ fun RecentlyDeletedScreen(
                 modifier = Modifier.barBackdrop(),
                 actions = {
                     if (items.isNotEmpty()) TextButton(onClick = { confirmEmpty = true }) {
-                        Text(stringResource(R.string.trash_empty_action), color = iMessageBlue)
+                        Text(stringResource(R.string.trash_empty_action), color = Accent)
                     }
                 }
             )

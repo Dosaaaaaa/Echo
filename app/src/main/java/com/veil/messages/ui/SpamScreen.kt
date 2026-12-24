@@ -43,10 +43,10 @@ import com.veil.messages.R
 import com.veil.messages.data.BlockedBy
 import com.veil.messages.data.Conversation
 import com.veil.messages.data.Drafts
+import com.veil.messages.ui.theme.Accent
 import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.Divider
 import com.veil.messages.ui.theme.SecondaryText
-import com.veil.messages.ui.theme.iMessageBlue
 
 /**
  * Threads whose sender is blocked, in Echo or in the phone's own settings.
@@ -187,7 +187,7 @@ internal fun BlockedNotice(blockedBy: BlockedBy, onUnblock: () -> Unit) {
         )
         if (blockedBy == BlockedBy.ECHO) {
             TextButton(onClick = onUnblock) {
-                Text(stringResource(R.string.unblock_action), color = iMessageBlue, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.unblock_action), color = Accent, fontWeight = FontWeight.SemiBold)
             }
         }
     }

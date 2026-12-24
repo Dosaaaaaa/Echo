@@ -1,87 +1,159 @@
 package com.veil.messages.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// --- Brand accents -------------------------------------------------------------
-val iMessageBlue = Color(0xFF0A84FF)
-val iMessageGreen = Color(0xFF34C759)
+/**
+ * Midnight Indigo: every colour Echo draws with, once for the dark and once for the light.
+ *
+ * These used to be plain constants shared by both, picked to be tolerable on either. The grey
+ * for quiet text was about 3.2:1 on the light background, which is hard to read outdoors, and
+ * white initials on the paler avatars were worse. PaletteTest now holds each pair that is drawn
+ * together to its contrast target, so a prettier shade cannot quietly become an unreadable one.
+ */
+internal data class EchoColors(
+    /** The page. Also in res/values[-night]/colors.xml, which paint it before Compose starts. */
+    val base: Color,
+    /** What typing happens on. Close to the page, so [outline] is what makes it a field. */
+    val field: Color,
+    /** A settings group or anything else that sits on the page. */
+    val card: Color,
+    /** One step above a card: incoming bubbles, keypad keys, dialogs, menus. */
+    val raised: Color,
+    val divider: Color,
+    val outline: Color,
+    val text: Color,
+    val muted: Color,
+    val action: Color,
+    val onAction: Color,
+    val positive: Color,
+    val danger: Color
+)
 
-// A deeper companion tone for the accent. Paired with [iMessageBlue] it gives
-// outgoing bubbles and the send button a subtle vertical sheen that reads as
-// "lit from above" rather than a flat fill.
-private val AccentBlueTop = Color(0xFF2A9BFF)
-private val AccentBlueBottom = Color(0xFF0A6CFF)
+internal val MidnightIndigo = EchoColors(
+    base = Color(0xFF070A13),
+    field = Color(0xFF0F121C),
+    card = Color(0xFF181C25),
+    raised = Color(0xFF222630),
+    divider = Color(0xFF292E38),
+    outline = Color(0xFF5E636F),
+    text = Color(0xFFF1F3F9),
+    muted = Color(0xFF8F929A),
+    action = Color(0xFFA3B2FE),
+    onAction = Color(0xFF0A0D16),
+    positive = Color(0xFF56D298),
+    danger = Color(0xFFEE7C90)
+)
 
-val AccentGradient = Brush.verticalGradient(listOf(AccentBlueTop, AccentBlueBottom))
+/** The same indigo by day. The dark accents are pastels, which vanish on white, so each is deepened. */
+internal val DaylightIndigo = EchoColors(
+    base = Color(0xFFF6F7FC),
+    field = Color(0xFFFFFFFF),
+    card = Color(0xFFFFFFFF),
+    raised = Color(0xFFE6E9F5),
+    divider = Color(0xFFDDE0EC),
+    outline = Color(0xFF82889C),
+    text = Color(0xFF12151F),
+    muted = Color(0xFF595E72),
+    action = Color(0xFF4453C4),
+    onAction = Color(0xFFFFFFFF),
+    positive = Color(0xFF17704A),
+    danger = Color(0xFFB3263F)
+)
 
-// The warning / destructive red used across dialogs and failed states.
-val DangerRed = Color(0xFFFF3B30)
+private val LocalEchoColors = staticCompositionLocalOf { MidnightIndigo }
 
-// Fixed-gray helpers that read acceptably on both light and dark surfaces.
-val SecondaryText = Color(0xFF8E8E93)
+/** Anything that can be tapped, and the fill of what has been sent. */
+val Accent: Color
+    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.action
 
-// Hairline separators — far lighter than before so rows breathe (minimalist).
-val Divider = Color(0x14888888)
+/** Text and icons on top of [Accent]: dark ink at night, white by day. */
+val OnAccent: Color
+    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.onAction
+
+/** Reassurance: encrypted, private, finished. */
+val Positive: Color
+    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.positive
+
+/** The warning and destructive colour used across dialogs and failed states. */
+val DangerRed: Color
+    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.danger
+
+/** Quiet text: previews, timestamps, explanations. */
+val SecondaryText: Color
+    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.muted
+
+/** Hairline separators. */
+val Divider: Color
+    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.divider
+
+val FieldFill: Color
+    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.field
+
+/** The edge that makes a field findable when its fill is nearly the page's own colour. */
+val FieldOutline: Color
+    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.outline
 
 // --- Avatar palette ------------------------------------------------------------
-// Muted, gem-toned gradient pairs. A contact is mapped deterministically to one
-// of these by name, so the same person always wears the same colour and the
-// inbox looks composed rather than random.
-private val AvatarGradients: List<Pair<Color, Color>> = listOf(
-    Color(0xFF5B8DEF) to Color(0xFF2F6BD8),  // sapphire
-    Color(0xFF34C759) to Color(0xFF1FA347),  // emerald
-    Color(0xFFAF7BFF) to Color(0xFF7C4DFF),  // amethyst
-    Color(0xFFFF9F45) to Color(0xFFF76B1C),  // amber
-    Color(0xFFFF6B8B) to Color(0xFFE63972),  // rose
-    Color(0xFF22C1C3) to Color(0xFF0F9DA0),  // teal
-    Color(0xFFFFB259) to Color(0xFFE38B1E),  // honey
-    Color(0xFF8E9BAE) to Color(0xFF5E6B7E),  // slate
+// A contact is mapped deterministically to one of these by name, so the same person always
+// wears the same colour. All of them are light enough for dark initials, in either theme.
+internal val AvatarColors: List<Color> = listOf(
+    Color(0xFFF69D80),  // coral
+    Color(0xFFE7A961),  // apricot
+    Color(0xFFC6BA5E),  // olive
+    Color(0xFF9CC779),  // leaf
+    Color(0xFF52CFBA),  // teal
+    Color(0xFF5CC6F1),  // sky
+    Color(0xFF8BB9FE),  // cornflower
+    Color(0xFFD0A2ED),  // lilac
 )
 
-/** Deterministic, evenly-distributed gradient for a given name/number. */
-fun avatarGradient(key: String): Brush {
-    val idx = (key.fold(0) { acc, c -> acc * 31 + c.code }).mod(AvatarGradients.size)
-    val (top, bottom) = AvatarGradients[idx]
-    return Brush.verticalGradient(listOf(top, bottom))
+/** Initials on an avatar. */
+val OnAvatar = Color(0xFF0A0D16)
+
+/** Deterministic, evenly-distributed colour for a given name/number. */
+fun avatarColor(key: String): Color =
+    AvatarColors[key.fold(0) { acc, c -> acc * 31 + c.code }.mod(AvatarColors.size)]
+
+/**
+ * Material's roles, all of them that Echo's menus, dialogs, chips and snackbars read. A role left
+ * out falls back to Material's own purple-grey, which beside the indigo looks like a mistake.
+ */
+private fun EchoColors.toMaterial(dark: Boolean): ColorScheme {
+    val other = if (dark) DaylightIndigo else MidnightIndigo
+    val start = if (dark) darkColorScheme() else lightColorScheme()
+    return start.copy(
+        primary = action, onPrimary = onAction,
+        primaryContainer = raised, onPrimaryContainer = text,
+        secondary = action, onSecondary = onAction,
+        secondaryContainer = raised, onSecondaryContainer = text,
+        tertiary = positive, onTertiary = onAction,
+        background = base, onBackground = text,
+        surface = card, onSurface = text,
+        surfaceVariant = raised, onSurfaceVariant = text,
+        // Elevation is told apart by the steps above, not by washing the accent over them.
+        surfaceTint = card,
+        surfaceContainerLowest = base, surfaceContainerLow = field, surfaceContainer = card,
+        surfaceContainerHigh = card, surfaceContainerHighest = raised,
+        outline = outline, outlineVariant = divider,
+        error = danger, onError = onAction,
+        // The snackbar is drawn in the opposite theme, its Undo included.
+        inverseSurface = other.card, inverseOnSurface = other.text, inversePrimary = other.action
+    )
 }
-
-private val LightColors = lightColorScheme(
-    primary = iMessageBlue,
-    inversePrimary = iMessageBlue, // the snackbar's Undo, purple if left to Material
-    onPrimary = Color.White,
-    secondary = iMessageGreen,
-    background = Color(0xFFFBFBFD), // also res/values/colors.xml
-    onBackground = Color(0xFF0B0B0F),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0B0B0F),
-    surfaceVariant = Color(0xFFEDEDF1),
-    onSurfaceVariant = Color(0xFF1B1B1F),
-    error = DangerRed
-)
-
-private val DarkColors = darkColorScheme(
-    primary = iMessageBlue,
-    inversePrimary = iMessageBlue, // the snackbar's Undo, purple if left to Material
-    onPrimary = Color.White,
-    secondary = iMessageGreen,
-    background = Color(0xFF000000), // also res/values-night/colors.xml
-    onBackground = Color(0xFFF2F2F7),
-    surface = Color(0xFF121214),
-    onSurface = Color(0xFFF2F2F7),
-    surfaceVariant = Color(0xFF1F1F22),
-    onSurfaceVariant = Color(0xFFF2F2F7),
-    error = DangerRed
-)
 
 // Tightened tracking and confident weights — the cheapest way to make a screen
 // feel considered. Large titles get slightly negative letter-spacing (the look
@@ -112,9 +184,9 @@ fun VeilTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        typography = VeilTypography,
-        content = content
-    )
+    val colors = if (darkTheme) MidnightIndigo else DaylightIndigo
+    val scheme = remember(darkTheme) { colors.toMaterial(darkTheme) }
+    CompositionLocalProvider(LocalEchoColors provides colors) {
+        MaterialTheme(colorScheme = scheme, typography = VeilTypography, content = content)
+    }
 }
