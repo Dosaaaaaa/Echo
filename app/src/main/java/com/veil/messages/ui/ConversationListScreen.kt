@@ -4,14 +4,21 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -21,7 +28,6 @@ import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Settings
@@ -36,6 +42,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -73,6 +81,7 @@ fun ConversationListScreen(
     onOpen: (String) -> Unit,
     onCompose: () -> Unit,
     onContacts: () -> Unit,
+    onVault: (() -> Unit)? = null,
     onSettings: () -> Unit,
     onDelete: (String) -> Unit,
     onMarkRead: (String) -> Unit,
@@ -125,11 +134,14 @@ fun ConversationListScreen(
     val pinned = remember(matches, pinnedKeys) { matches.filter { Pins.keyFor(it.title) in pinnedKeys } }
     val others = remember(matches, pinnedKeys) { matches.filterNot { Pins.keyFor(it.title) in pinnedKeys } }
 
+    // Not remembered: midnight moves the line without anything else on the screen changing.
+    val midnight = Format.startOfDay(System.currentTimeMillis())
+    val (today, earlier) = others.partition { it.lastTimestamp >= midnight }
+
     // Back closes an active search before it backs out of the inbox.
     BackHandler(enabled = query.isNotEmpty()) { query = "" }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+    GlassScaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             Column(Modifier.barBackdrop()) {
@@ -140,9 +152,6 @@ fun ConversationListScreen(
                     subtitle = if (unreadTotal > 0) "$unreadTotal unread" else "All caught up",
                     subtitleColor = if (unreadTotal > 0) Accent else SecondaryText,
                     actions = {
-                        IconButton(onClick = onContacts) {
-                            Icon(Icons.Filled.People, "Contacts", tint = Accent)
-                        }
                         IconButton(onClick = onCompose) {
                             Icon(Icons.Filled.Edit, "New message", tint = Accent)
                         }
@@ -159,7 +168,8 @@ fun ConversationListScreen(
                     )
                 }
             }
-        }
+        },
+        bottomBar = { TabBar(Tab.CHATS, onChats = {}, onContacts = onContacts, onVault = onVault) }
     ) { padding ->
         when {
             conversations.isEmpty() && spam.isEmpty() && archived.isEmpty() && deletedMessages == 0 ->
@@ -168,12 +178,16 @@ fun ConversationListScreen(
             else -> LazyColumn(
                 Modifier.fillMaxSize(),
                 state = listState,
-                // The "Pinned" label brings its own top breathing room when it's there.
-                contentPadding = padding.clearOfBars(top = if (pinned.isEmpty()) 4.dp else 0.dp, bottom = 4.dp)
+                contentPadding = padding.clearOfBars(top = 6.dp, bottom = 6.dp)
             ) {
                 // Favourites ride at the top, above the reverse-chronological inbox.
-                if (pinned.isNotEmpty()) {
-                    item(key = "pinned-label") { SectionLabel("Pinned") }
+                // A search wants to be read, so there they are rows like the rest.
+                if (pinned.isNotEmpty() && query.isBlank()) {
+                    item(key = "pinned") {
+                        PinnedCircles(pinned, drafts, mutedKeys, onOpen, onLongClick = { actionsFor = it })
+                    }
+                } else if (pinned.isNotEmpty()) {
+                    item(key = "pinned-label") { SectionLabel(stringResource(R.string.inbox_pinned)) }
                     items(pinned, key = { it.id }) { convo ->
                         ConversationEntry(
                             convo = convo, isPinned = true, draft = drafts[convo.id].orEmpty(),
@@ -182,15 +196,20 @@ fun ConversationListScreen(
                             modifier = Modifier.animateItem()
                         )
                     }
-                    if (others.isNotEmpty()) item(key = "others-label") { SectionLabel("All messages") }
                 }
-                items(others, key = { it.id }) { convo ->
-                    ConversationEntry(
-                        convo = convo, isPinned = false, draft = drafts[convo.id].orEmpty(),
-                        onOpen = onOpen,
-                        onLongClick = { actionsFor = convo },
-                        modifier = Modifier.animateItem()
-                    )
+                listOf("today" to today, "earlier" to earlier).forEach { (key, threads) ->
+                    if (threads.isEmpty()) return@forEach
+                    item(key = key) {
+                        SectionLabel(stringResource(if (key == "today") R.string.day_today else R.string.inbox_earlier))
+                    }
+                    items(threads, key = { it.id }) { convo ->
+                        ConversationEntry(
+                            convo = convo, isPinned = false, draft = drafts[convo.id].orEmpty(),
+                            onOpen = onOpen,
+                            onLongClick = { actionsFor = convo },
+                            modifier = Modifier.animateItem()
+                        )
+                    }
                 }
                 if (archivedMatches.isNotEmpty()) {
                     item(key = "archived-label") { SectionLabel(stringResource(R.string.archive_title)) }
@@ -372,7 +391,7 @@ private fun matchesQuery(convo: Conversation, name: String, query: String): Bool
     return convo.messages.any { it.body.contains(q, ignoreCase = true) }
 }
 
-/** One inbox row plus its hairline — shared by the inbox, Spam and the archive. */
+/** One inbox row on its own pane — shared by the inbox, Spam and the archive. */
 @Composable
 internal fun ConversationEntry(
     convo: Conversation,
@@ -382,7 +401,7 @@ internal fun ConversationEntry(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier) {
+    Box(modifier.padding(horizontal = 12.dp, vertical = 4.dp).glass(RoundedCornerShape(20.dp))) {
         ConversationRow(
             convo = convo,
             isPinned = isPinned,
@@ -390,7 +409,64 @@ internal fun ConversationEntry(
             onClick = { onOpen(convo.id) },
             onLongClick = onLongClick
         )
-        HorizontalDivider(color = Divider, modifier = Modifier.padding(start = 92.dp))
+    }
+}
+
+/**
+ * The favourites, side by side along the top. What a row would have said in words is said around
+ * the circle: a ring for something new, a corner glyph for a half-written reply or a muted
+ * thread. All of it is also in the description, for anyone hearing the screen instead.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PinnedCircles(
+    pinned: List<Conversation>,
+    drafts: Map<String, String>,
+    mutedKeys: Set<String>,
+    onOpen: (String) -> Unit,
+    onLongClick: (Conversation) -> Unit
+) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        items(pinned, key = { it.id }) { convo ->
+            val name = rememberDisplayName(convo.title)
+            val glyph = when {
+                !drafts[convo.id].isNullOrBlank() -> Icons.Filled.Edit to stringResource(R.string.inbox_has_draft)
+                convo.channel == Channel.SMS && PhoneNumbers.key(convo.title) in mutedKeys ->
+                    Icons.Filled.NotificationsOff to stringResource(R.string.muted_label)
+                else -> null
+            }
+            val said = listOfNotNull(
+                stringResource(R.string.inbox_pinned),
+                if (convo.hasUnread) pluralStringResource(R.plurals.inbox_unread, convo.unreadCount, convo.unreadCount) else null,
+                glyph?.second
+            ).joinToString()
+            Column(
+                Modifier.width(84.dp).clip(RoundedCornerShape(20.dp))
+                    .combinedClickable(onClick = { onOpen(convo.id) }, onLongClick = { onLongClick(convo) })
+                    .semantics { stateDescription = said }
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box {
+                    Box(
+                        Modifier.size(68.dp).glass(CircleShape)
+                            .then(if (convo.hasUnread) Modifier.border(2.5.dp, Accent, CircleShape) else Modifier),
+                        contentAlignment = Alignment.Center
+                    ) { Avatar(name) }
+                    if (glyph != null) Box(
+                        Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center
+                    ) { Icon(glyph.first, null, tint = Accent, modifier = Modifier.size(13.dp)) }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    name, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (convo.hasUnread) FontWeight.Bold else FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+        }
     }
 }
 
@@ -419,7 +495,7 @@ private fun ConversationRow(
         Modifier.fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .background(rowTint)
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = 6.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Leading status dot: a single accent bead marks an unread thread and

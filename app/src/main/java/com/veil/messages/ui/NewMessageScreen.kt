@@ -106,20 +106,13 @@ fun NewMessageScreen(
         return
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+    GlassScaffold(
         topBar = { AppHeader(title = "New Message", onBack = onBack) }
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().padding(horizontal = 16.dp)) {
 
             // --- Recipient card ------------------------------------------------
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(16.dp),
-                tonalElevation = 2.dp,
-                shadowElevation = 1.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Box(Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp))) {
                 Column(Modifier.padding(vertical = 4.dp)) {
                     Row(
                         Modifier.padding(start = 16.dp, end = 6.dp),
@@ -215,7 +208,7 @@ fun NewMessageScreen(
 private fun RecipientChip(number: String, onRemove: () -> Unit) {
     val label = rememberDisplayName(number)
     Surface(
-        color = Accent.copy(alpha = 0.12f),
+        color = Accent.copy(alpha = 0.07f),
         shape = CircleShape
     ) {
         Row(
@@ -346,8 +339,7 @@ private fun ContactPickerScreen(
     val contacts by ContactStore.contacts.collectAsState()
     val selected = remember { mutableStateListOf<String>().apply { addAll(preselected) } }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+    GlassScaffold(
         topBar = {
             AppHeader(
                 title = "Add recipients",

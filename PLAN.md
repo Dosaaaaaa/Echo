@@ -1859,7 +1859,21 @@ session above, or delete it.
   - No permission is involved, but diff the merged manifest after adding either library:
     `androidx.biometric` brought `USE_FINGERPRINT` in last time.
 
+  → **Built on `ui-redesign` and `ui-glass`, 24 December 2026**, on a request that went further than
+  the rule above: rows and incoming bubbles are glass too. They are panes without a blur, so only
+  the bars, the tab bar and the composer's chips pay for one. The look is in `ui/Glass.kt`, every
+  colour in `EchoColors`, and `PaletteTest` holds each pair drawn together to its contrast over
+  the brightest thing that can pass behind it. Change a colour or an opacity and run that first.
+  Still open from the list above: dialogs and menus are solid, and there is no *Reduce
+  transparency* switch.
+
   _(found in the December 2026 audit)_
+
+- **Asked for with the glass, and not built.** Voice notes, reactions and scheduled send, with the
+  camera, mic and schedule buttons the composer gets once each of them works. Decided on
+  24 December 2026: a reaction goes out as a text, which overrides S21's note that one should stay
+  private, and voice notes may add `RECORD_AUDIO`. Voice notes and the camera wait for S14 and
+  S15, since both travel as MMS. Scheduled send is S18's, with `RECEIVE_BOOT_COMPLETED`.
 
 - **Picture messages from a blocked number are still announced.** S09 files a blocked number's
   texts into Spam without a notification, but `MmsReceiver` stores nothing yet, so skipping its

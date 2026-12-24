@@ -57,7 +57,8 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContactsScreen(
-    onBack: () -> Unit,
+    onChats: () -> Unit,
+    onVault: (() -> Unit)? = null,
     onMessage: (number: String) -> Unit
 ) {
     val contacts by ContactStore.contacts.collectAsState()
@@ -112,14 +113,12 @@ fun ContactsScreen(
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+    GlassScaffold(
         topBar = {
             Column(Modifier.barBackdrop()) {
                 AppHeader(
                     title = "Contacts",
                     subtitle = if (contacts.isEmpty()) null else "${contacts.size} saved",
-                    onBack = onBack,
                     actions = {
                         if (loadingImport) {
                             CircularProgressIndicator(
@@ -145,7 +144,8 @@ fun ContactsScreen(
                     )
                 }
             }
-        }
+        },
+        bottomBar = { TabBar(Tab.CONTACTS, onChats = onChats, onContacts = {}, onVault = onVault) }
     ) { padding ->
         if (contacts.isEmpty()) {
             EmptyContacts(

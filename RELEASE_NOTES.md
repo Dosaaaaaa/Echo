@@ -33,11 +33,27 @@ vanish; in Echo they stop interrupting you and are kept, quietly, where you can 
   conversations with a draft, and texts you haven't read are left alone. This setting is not part
   of a backup.
 
+- **A new look, in glass.** Panes you can see through lie over a slow, soft light, in dark and
+  in light. In a conversation the light takes the colour of the person you are talking to. If
+  your phone is set to remove animations, it stays still. The glass needs Android 12; on older
+  phones the panels are solid.
+
+- **Pinned conversations are circles along the top of the inbox**, with a ring when there is
+  something new. Everything else is under **Today** and **Earlier**.
+
+- **Chats, Contacts and Vault are a tap apart**, in a bar at the bottom. Vault only appears there
+  if you have it installed, and it still opens with its own passcode.
+
+- **Conversations show the day**, and common emoji are one tap from the message box.
+
 - **Your blocks are part of your backups**, and so is what you have muted and archived.
   Restoring one brings your blocked numbers back with everything else, so Spam does not spill
   into your inbox on a new phone.
 
 ### Changed
+
+- **Everything is easier to read.** Quiet text, names on avatars and the edges of text boxes all
+  have more contrast, and small buttons are easier to hit.
 
 - **Unlocking no longer freezes the screen.** On a long history, checking the passcode and
   reading your messages can take a few seconds. Echo now says **Opening…** while it does, and

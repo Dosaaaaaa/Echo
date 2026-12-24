@@ -2,6 +2,7 @@ package com.veil.messages.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,6 +39,7 @@ class PaletteTest {
 
     @Test fun whatSitsOnTheAccentReads() = themes.forEach { (name, c) ->
         check("$name ink on action", c.onAction, c.action, 4.5f)
+        c.sent.forEach { check("$name ink on a sent bubble", c.onAction, it, 4.5f) }
         check("$name ink on danger", c.onAction, c.danger, 4.5f)
     }
 
@@ -46,7 +48,7 @@ class PaletteTest {
      * message on the page with its time underneath, and an unread row.
      */
     @Test fun textReadsOnTheAccentsTint() = themes.forEach { (name, c) ->
-        val chip = c.action.copy(alpha = 0.12f).compositeOver(c.card)
+        val chip = c.action.copy(alpha = 0.07f).compositeOver(c.card)
         check("$name recipient chip", c.action, chip, 4.5f)
         val selected = c.action.copy(alpha = 0.12f).compositeOver(c.base)
         check("$name time under a selected message", c.muted, selected, 4.5f)
@@ -62,5 +64,46 @@ class PaletteTest {
 
     @Test fun initialsReadOnEveryAvatar() = AvatarColors.forEach {
         check("initials on $it", OnAvatar, it, 4.5f)
+    }
+
+    // --- Glass --------------------------------------------------------------------------------
+
+    /** Every colour the page can be: its own, each light at its brightest, each contact's. */
+    private fun page(c: EchoColors) =
+        listOf(c.base) + c.glow + AvatarColors.map { lerp(c.base, it, c.contactGlow) }
+
+    private fun panes(c: EchoColors) = page(c).flatMap { p -> c.sheen.map { it.compositeOver(p) } }
+
+    /** A bar, over the worst that can scroll under it and before any blur has softened it. */
+    private fun bars(c: EchoColors) = (page(c) + panes(c) + c.sent + AvatarColors)
+        .map { c.base.copy(alpha = c.barTint).compositeOver(it) }
+
+    private fun everythingReads(where: String, c: EchoColors, backs: List<Color>) = backs.forEach {
+        check("$where text", c.text, it, 4.5f)
+        check("$where muted", c.muted, it, 4.5f)
+        check("$where action", c.action, it, 4.5f)
+        check("$where danger", c.danger, it, 4.5f)
+        check("$where positive", c.positive, it, 4.5f)
+    }
+
+    @Test fun textReadsOnTheGlow() = themes.forEach { (n, c) -> everythingReads("$n glow", c, page(c)) }
+    @Test fun textReadsOnAPane() = themes.forEach { (n, c) -> everythingReads("$n pane", c, panes(c)) }
+    @Test fun textReadsOnABar() = themes.forEach { (n, c) -> everythingReads("$n bar", c, bars(c)) }
+
+    @Test fun theAccentsTintReadsOnGlass() = themes.forEach { (n, c) ->
+        fun tinted(alpha: Float, backs: List<Color>) = backs.map { c.action.copy(alpha = alpha).compositeOver(it) }
+        tinted(0.07f, bars(c)).forEach { check("$n selected tab", c.action, it, 4.5f) }
+        tinted(0.07f, panes(c)).forEach { check("$n recipient chip", c.action, it, 4.5f) }
+        tinted(0.12f, page(c)).forEach { check("$n time under a selected message", c.muted, it, 4.5f) }
+        tinted(0.06f, panes(c)).forEach {
+            check("$n unread row's time", c.action, it, 4.5f)
+            check("$n unread row's preview", c.text.copy(alpha = 0.78f), it, 4.5f)
+            check("$n unread row's muted glyph", c.muted, it, 3f)
+        }
+    }
+
+    @Test fun aFieldOnABarHasAVisibleEdge() = themes.forEach { (n, c) ->
+        bars(c).forEach { check("$n outline on a bar", c.outline, it, 3f) }
+        page(c).forEach { check("$n outline on the glow", c.outline, it, 3f) }
     }
 }

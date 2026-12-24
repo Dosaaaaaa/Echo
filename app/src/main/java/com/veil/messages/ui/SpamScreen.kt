@@ -18,8 +18,6 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -69,8 +67,7 @@ fun SpamScreen(
     var pendingDelete by remember { mutableStateOf<Conversation?>(null) }
     val drafts by Drafts.drafts.collectAsState()
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+    GlassScaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             AppHeader(

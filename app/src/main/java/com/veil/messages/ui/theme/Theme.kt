@@ -12,6 +12,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -40,7 +41,18 @@ internal data class EchoColors(
     val action: Color,
     val onAction: Color,
     val positive: Color,
-    val danger: Color
+    val danger: Color,
+    /** What has been sent, lit from above: the top of the fill and the bottom. */
+    val sent: List<Color>,
+    /** The three lights behind the page, at their brightest. */
+    val glow: List<Color>,
+    /** How far a contact's own colour is let into the page behind their thread. */
+    val contactGlow: Float,
+    /** A pane of glass, top to bottom: its fill, and the thin edge that catches the light. */
+    val sheen: List<Color>,
+    val edge: List<Color>,
+    /** How much of the page's colour a bar lays over what it blurs. */
+    val barTint: Float
 )
 
 internal val MidnightIndigo = EchoColors(
@@ -49,13 +61,19 @@ internal val MidnightIndigo = EchoColors(
     card = Color(0xFF181C25),
     raised = Color(0xFF222630),
     divider = Color(0xFF292E38),
-    outline = Color(0xFF5E636F),
+    outline = Color(0xFF8A91A3),
     text = Color(0xFFF1F3F9),
-    muted = Color(0xFF8F929A),
+    muted = Color(0xFFABAFBA),
     action = Color(0xFFA3B2FE),
     onAction = Color(0xFF0A0D16),
     positive = Color(0xFF56D298),
-    danger = Color(0xFFEE7C90)
+    danger = Color(0xFFF08C9E),
+    sent = listOf(Color(0xFFC9B6FF), Color(0xFFA3B2FE)),
+    glow = listOf(Color(0xFF1C2058), Color(0xFF2D164C), Color(0xFF08303C)),
+    contactGlow = 0.19f,
+    sheen = listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.04f)),
+    edge = listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.07f)),
+    barTint = 0.76f
 )
 
 /** The same indigo by day. The dark accents are pastels, which vanish on white, so each is deepened. */
@@ -65,13 +83,20 @@ internal val DaylightIndigo = EchoColors(
     card = Color(0xFFFFFFFF),
     raised = Color(0xFFE6E9F5),
     divider = Color(0xFFDDE0EC),
-    outline = Color(0xFF82889C),
+    outline = Color(0xFF6C7289),
     text = Color(0xFF12151F),
-    muted = Color(0xFF595E72),
-    action = Color(0xFF4453C4),
+    muted = Color(0xFF4D5266),
+    action = Color(0xFF3D4BB8),
     onAction = Color(0xFFFFFFFF),
-    positive = Color(0xFF17704A),
-    danger = Color(0xFFB3263F)
+    positive = Color(0xFF136341),
+    danger = Color(0xFFA82039),
+    sent = listOf(Color(0xFF6A4FC8), Color(0xFF4453C4)),
+    glow = listOf(Color(0xFFDCE1FF), Color(0xFFEBDDFB), Color(0xFFD5F0F0)),
+    contactGlow = 0.34f,
+    sheen = listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.60f)),
+    // White on white has no edge, so by day the lower one is a shadow instead of a light.
+    edge = listOf(Color.White, Color(0xFF3D4BB8).copy(alpha = 0.24f)),
+    barTint = 0.80f
 )
 
 private val LocalEchoColors = staticCompositionLocalOf { MidnightIndigo }
@@ -106,6 +131,28 @@ val FieldFill: Color
 /** The edge that makes a field findable when its fill is nearly the page's own colour. */
 val FieldOutline: Color
     @Composable @ReadOnlyComposable get() = LocalEchoColors.current.outline
+
+/** The fill of an outgoing bubble. */
+val SentFill: List<Color>
+    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.sent
+
+val GlowColors: List<Color>
+    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.glow
+
+val GlassSheen: List<Color>
+    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.sheen
+
+val GlassEdge: List<Color>
+    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.edge
+
+val BarTint: Float
+    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.barTint
+
+/** The light behind a thread: the contact's own colour, let into the page. */
+@Composable
+@ReadOnlyComposable
+fun contactGlow(contact: Color): Color =
+    LocalEchoColors.current.run { lerp(base, contact, contactGlow) }
 
 // --- Avatar palette ------------------------------------------------------------
 // A contact is mapped deterministically to one of these by name, so the same person always

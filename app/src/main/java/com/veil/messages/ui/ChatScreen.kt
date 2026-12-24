@@ -9,6 +9,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material3.*
@@ -32,8 +35,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -44,9 +47,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,6 +71,7 @@ import com.veil.messages.ui.theme.FieldFill
 import com.veil.messages.ui.theme.OnAccent
 import com.veil.messages.ui.theme.OnAvatar
 import com.veil.messages.ui.theme.SecondaryText
+import com.veil.messages.ui.theme.SentFill
 import com.veil.messages.ui.theme.avatarColor
 import com.veil.messages.util.Clip
 import com.veil.messages.util.SmsLength
@@ -106,7 +112,11 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    var draft by remember(conversation?.id) { mutableStateOf(initialDraft) }
+    // Held with its cursor, so an emoji goes in where it was being typed.
+    var field by remember(conversation?.id) {
+        mutableStateOf(TextFieldValue(initialDraft, TextRange(initialDraft.length)))
+    }
+    val draft = field.text
     val title = conversation?.title?.let { rememberDisplayName(it) } ?: ""
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDeleteChat by remember { mutableStateOf(false) }
@@ -168,8 +178,9 @@ fun ChatScreen(
     // Back leaves the selection before it leaves the thread.
     BackHandler(enabled = selecting) { selection = emptySet() }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+    GlassScaffold(
+        // The light behind a thread is the colour of whoever it is with.
+        glow = if (conversation != null) avatarColor(title) else null,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             Column(Modifier.barBackdrop().statusBarsPadding()) {
@@ -299,60 +310,80 @@ fun ChatScreen(
                     }
                 }
                 if (!selecting && blockedBy != null) BlockedNotice(blockedBy, onUnblock)
-                HorizontalDivider(color = Divider)
+                if (!GLASS) HorizontalDivider(color = Divider)
             }
         },
         bottomBar = {
             if (conversation != null) {
                 val quickReplies by QuickReplies.replies.collectAsState()
-                Column(Modifier.barBackdrop().navigationBarsPadding().imePadding()) {
-                    HorizontalDivider(color = Divider)
-                    // Tap-to-send canned replies for quick responses (e.g. "Can't talk right now").
-                    if (quickReplies.isNotEmpty()) {
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                var emojiOpen by remember { mutableStateOf(false) }
+                BackHandler(enabled = emojiOpen) { emojiOpen = false }
+                Column {
+                    // Floating over the thread rather than part of the bar: the emoji, and tap-to-send
+                    // canned replies for quick responses (e.g. "Can't talk right now").
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(48.dp).frosted(CircleShape).clickable { emojiOpen = !emojiOpen },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                if (emojiOpen) Icons.Filled.Close else Icons.Filled.EmojiEmotions,
+                                stringResource(if (emojiOpen) R.string.emoji_hide else R.string.emoji_show),
+                                tint = Accent
+                            )
+                        }
+                        if (emojiOpen) EmojiRow { field = field.typed(it) }
+                        else Row(
+                            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             quickReplies.forEach { text ->
-                                AssistChip(
-                                    onClick = { onSend(text) },
-                                    label = { Text(text, maxLines = 1) }
-                                )
+                                Box(
+                                    Modifier.frosted(CircleShape).clickable { onSend(text) }
+                                        .heightIn(min = 48.dp).padding(horizontal = 16.dp),
+                                    contentAlignment = Alignment.Center
+                                ) { Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
                             }
                         }
                     }
-                    SegmentCounter(draft)
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextField(
-                            value = draft,
-                            onValueChange = { draft = it },
-                            modifier = Modifier.weight(1f).fieldEdge(RoundedCornerShape(22.dp)),
-                            placeholder = { Text("Message", color = SecondaryText) },
-                            maxLines = 5,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = FieldFill,
-                                unfocusedContainerColor = FieldFill,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent,
-                                disabledIndicatorColor = Color.Transparent
+                    Column(Modifier.barBackdrop(atFoot = true).navigationBarsPadding().imePadding()) {
+                        if (!GLASS) HorizontalDivider(color = Divider)
+                        SegmentCounter(draft)
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextField(
+                                value = field,
+                                onValueChange = { field = it },
+                                modifier = Modifier.weight(1f).fieldEdge(RoundedCornerShape(22.dp)),
+                                placeholder = { Text("Message", color = SecondaryText) },
+                                maxLines = 5,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                                colors = TextFieldDefaults.colors(
+                                    focusedContainerColor = FieldFill,
+                                    unfocusedContainerColor = FieldFill,
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent,
+                                    disabledIndicatorColor = Color.Transparent
+                                )
                             )
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        SendButton(
-                            enabled = draft.isNotBlank(),
-                            onSend = {
-                                val body = draft.trim()
-                                draft = ""
-                                saveDraft("")
-                                onSend(body)
-                            }
-                        )
+                            Spacer(Modifier.width(8.dp))
+                            SendButton(
+                                enabled = draft.isNotBlank(),
+                                onSend = {
+                                    val body = draft.trim()
+                                    field = TextFieldValue()
+                                    emojiOpen = false
+                                    saveDraft("")
+                                    onSend(body)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -381,29 +412,35 @@ fun ChatScreen(
                 itemsIndexed(messages, key = { _, m -> m.id }) { i, msg ->
                     val prev = messages.getOrNull(i - 1)
                     val next = messages.getOrNull(i + 1)
-                    val firstOfGroup = prev == null || prev.incoming != msg.incoming
-                    val lastOfGroup = next == null || next.incoming != msg.incoming
-                    MessageBubble(
-                        msg = msg,
-                        firstOfGroup = firstOfGroup,
-                        lastOfGroup = lastOfGroup,
-                        selected = msg.id in selection,
-                        selectionActive = selecting,
-                        revealPx = { reveal },
-                        maxRevealPx = maxRevealPx,
-                        // A plain tap does nothing to an ordinary bubble. On one that didn't
-                        // go, it is the retry — the bubble says so underneath itself.
-                        onTap = {
-                            if (selecting) toggleSelected(msg)
-                            else if (msg.canResend) resend(msg)
-                        },
-                        onLongPress = { if (selecting) toggleSelected(msg) else actionsFor = msg },
-                        onCopyToken = { token ->
-                            copy(token.text, token.label, "${token.label} copied")
-                        },
-                        onCopyBody = { copy(msg.body, "Message", "Message copied") },
-                        modifier = Modifier.animateItem()
-                    )
+                    val day = Format.startOfDay(msg.timestamp)
+                    val newDay = prev == null || Format.startOfDay(prev.timestamp) != day
+                    val firstOfGroup = newDay || prev.incoming != msg.incoming
+                    val lastOfGroup = next == null || next.incoming != msg.incoming ||
+                        Format.startOfDay(next.timestamp) != day
+                    // One item, not two: the thread is scrolled to by a message's index.
+                    Column(Modifier.animateItem()) {
+                        if (newDay) DayPill(msg.timestamp)
+                        MessageBubble(
+                            msg = msg,
+                            firstOfGroup = firstOfGroup,
+                            lastOfGroup = lastOfGroup,
+                            selected = msg.id in selection,
+                            selectionActive = selecting,
+                            revealPx = { reveal },
+                            maxRevealPx = maxRevealPx,
+                            // A plain tap does nothing to an ordinary bubble. On one that didn't
+                            // go, it is the retry — the bubble says so underneath itself.
+                            onTap = {
+                                if (selecting) toggleSelected(msg)
+                                else if (msg.canResend) resend(msg)
+                            },
+                            onLongPress = { if (selecting) toggleSelected(msg) else actionsFor = msg },
+                            onCopyToken = { token ->
+                                copy(token.text, token.label, "${token.label} copied")
+                            },
+                            onCopyBody = { copy(msg.body, "Message", "Message copied") }
+                        )
+                    }
                 }
             }
         }
@@ -543,6 +580,24 @@ private fun SheetItem(text: String, color: Color = Color.Unspecified, onClick: (
     )
 }
 
+/** The day a run of messages happened on. The bubbles underneath only say the time. */
+@Composable
+private fun DayPill(timestamp: Long) {
+    if (timestamp <= 0) return
+    val now = System.currentTimeMillis()
+    val label = when (Format.daysAgo(timestamp, now)) {
+        0 -> stringResource(R.string.day_today)
+        1 -> stringResource(R.string.day_yesterday)
+        else -> Format.longDay(timestamp, now)
+    }
+    Box(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+        Text(
+            label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = SecondaryText,
+            modifier = Modifier.glass(CircleShape).padding(horizontal = 12.dp, vertical = 4.dp)
+        )
+    }
+}
+
 @Composable
 private fun MessageBubble(
     msg: Message,
@@ -560,7 +615,6 @@ private fun MessageBubble(
 ) {
     val isOut = !msg.incoming
     val textColor = if (isOut) OnAccent else MaterialTheme.colorScheme.onSurfaceVariant
-    val background = if (isOut) Accent else MaterialTheme.colorScheme.surfaceVariant
 
     // Round on all corners; only the last bubble of a run grows a tail on the
     // sender's side. Stacked bubbles then read as one calm unit.
@@ -591,9 +645,10 @@ private fun MessageBubble(
         ) {
             Box(
                 Modifier.widthIn(max = 300.dp)
-                    .shadow(elevation = 1.dp, shape = shape, clip = false)
-                    .clip(shape)
-                    .background(background)
+                    .then(
+                        if (isOut) Modifier.clip(shape).background(Brush.verticalGradient(SentFill))
+                        else Modifier.glass(shape, solid = MaterialTheme.colorScheme.surfaceVariant)
+                    )
                     .pointerInput(tokens, selectionActive) {
                         detectTapGestures(
                             onTap = { onTap() },

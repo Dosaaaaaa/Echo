@@ -199,4 +199,26 @@
 
     <!-- A line in the restore confirmation: how many numbers the backup has blocked. -->
     <string name="restore_detail_blocked">Blocked numbers</string>
+
+    <!-- The tab bar. Vault is the name of the companion app, which its tab opens. -->
+    <string name="tab_chats">Chats</string>
+    <string name="tab_contacts">Contacts</string>
+    <string name="tab_vault">Vault</string>
+
+    <!-- Headings in the inbox, and what a screen reader says about a pinned circle. -->
+    <string name="inbox_pinned">Pinned</string>
+    <string name="inbox_earlier">Earlier</string>
+    <string name="inbox_has_draft">Has a draft</string>
+    <plurals name="inbox_unread">
+        <item quantity="one">%d unread message</item>
+        <item quantity="other">%d unread messages</item>
+    </plurals>
+
+    <!-- The day over a run of messages. Older days are written as a date. -->
+    <string name="day_today">Today</string>
+    <string name="day_yesterday">Yesterday</string>
+
+    <!-- The composer. -->
+    <string name="emoji_show">Emoji</string>
+    <string name="emoji_hide">Close emoji</string>
 </resources>

@@ -80,8 +80,7 @@ fun SettingsScreen(
         onDismiss = { askingKeepFor = false }
     )
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+    GlassScaffold(
         topBar = {
             AppHeader(
                 title = stringResource(R.string.settings_title),

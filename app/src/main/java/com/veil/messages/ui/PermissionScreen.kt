@@ -32,8 +32,9 @@ fun PermissionScreen(
     // This screen is a gate — if its buttons fall off the bottom in landscape there's no way
     // past it. The min-height keeps the content centred while it fits and lets it scroll once
     // it doesn't, instead of a centred column quietly clipping at both ends.
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { Glow() }
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()
+        Modifier.fillMaxSize().systemBarsPadding()
     ) {
         Column(
             Modifier.verticalScroll(rememberScrollState())

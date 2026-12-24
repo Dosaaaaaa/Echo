@@ -15,14 +15,14 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -37,13 +37,12 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
-import com.veil.messages.data.Backup
-import com.veil.messages.data.BlockedBy
 import com.veil.messages.data.Archived
-import com.veil.messages.data.Blocklist
+import com.veil.messages.data.Backup
 import com.veil.messages.data.BackupError
 import com.veil.messages.data.BackupPayload
-import com.veil.messages.data.Restore
+import com.veil.messages.data.BlockedBy
+import com.veil.messages.data.Blocklist
 import com.veil.messages.data.Channel
 import com.veil.messages.data.Drafts
 import com.veil.messages.data.Folders
@@ -51,6 +50,7 @@ import com.veil.messages.data.MessageStore
 import com.veil.messages.data.Muted
 import com.veil.messages.data.PhoneNumbers
 import com.veil.messages.data.Pins
+import com.veil.messages.data.Restore
 import com.veil.messages.data.Retention
 import com.veil.messages.data.SecureStore
 import com.veil.messages.data.Trash
@@ -60,12 +60,6 @@ import com.veil.messages.lock.BiometricKey
 import com.veil.messages.lock.LockState
 import com.veil.messages.sms.SmsImporter
 import com.veil.messages.sms.SmsSender
-import com.veil.messages.util.Clip
-import com.veil.messages.util.ComposeIntent
-import com.veil.messages.util.Contacts
-import com.veil.messages.util.DefaultSms
-import com.veil.messages.util.Notifications
-import com.veil.messages.util.SystemBlocklist
 import com.veil.messages.ui.ArchiveScreen
 import com.veil.messages.ui.ChatScreen
 import com.veil.messages.ui.ContactsScreen
@@ -76,18 +70,24 @@ import com.veil.messages.ui.NewMessageScreen
 import com.veil.messages.ui.NoKeyboardLearning
 import com.veil.messages.ui.PermissionScreen
 import com.veil.messages.ui.RecentlyDeletedScreen
-import com.veil.messages.ui.SpamScreen
 import com.veil.messages.ui.RestoreConfirmDialog
 import com.veil.messages.ui.RestorePassphraseDialog
 import com.veil.messages.ui.RetentionDialog
 import com.veil.messages.ui.SettingsScreen
+import com.veil.messages.ui.SpamScreen
 import com.veil.messages.ui.theme.VeilTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.veil.messages.util.ComposeIntent
+import com.veil.messages.util.Contacts
+import com.veil.messages.util.DefaultSms
+import com.veil.messages.util.Notifications
+import com.veil.messages.util.SystemBlocklist
+import com.veil.messages.util.VaultApp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val IMPORTED_FLAG = "sms_imported_v1"
 private const val DEFAULT_PROMPTED_FLAG = "default_sms_prompted_v1"
@@ -440,6 +440,9 @@ private fun AppRoot(
         onDispose { activity.lifecycle.removeObserver(observer) }
     }
 
+    // Asked again on every return, since Vault can be installed or removed in between.
+    val vault = remember(returns) { VaultApp.intent(activity) }
+
     val hasPin = LockState.hasPin()
 
     // Arming the biometric copy of the archive key needs the archive open, so it happens
@@ -572,6 +575,7 @@ private fun AppRoot(
                 onOpen = { push(Screen.Chat(it)) },
                 onCompose = { push(Screen.NewMessage()) },
                 onContacts = { push(Screen.Contacts) },
+                onVault = vault?.let { { activity.startActivity(it) } },
                 onSettings = { push(Screen.Settings) },
                 // Every one of these moves the unread set, and the shade is a view onto it:
                 // a notification left standing after the inbox has been told the thread is
@@ -706,7 +710,9 @@ private fun AppRoot(
                 onBack = { pop() }
             )
             is Screen.Contacts -> ContactsScreen(
-                onBack = { pop() },
+                // Contacts can also be reached through Settings, and Chats means the inbox.
+                onChats = { while (backStack.size > 1) pop() },
+                onVault = vault?.let { { activity.startActivity(it) } },
                 onMessage = { number -> push(Screen.NewMessage(listOf(number))) }
             )
             is Screen.Settings -> SettingsScreen(

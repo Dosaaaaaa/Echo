@@ -18,6 +18,12 @@
     <!-- Biometric unlock for the locker. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
+    <!-- Vault is a separate app. Without this Android 11 and later say it isn't installed, and
+         the Vault tab could never appear. Naming one package is not a permission. -->
+    <queries>
+        <package android:name="com.veil.vault" />
+    </queries>
+
     <application
         android:name=".VeilApp"
         android:allowBackup="false"

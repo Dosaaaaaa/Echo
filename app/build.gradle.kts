@@ -106,6 +106,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
+    // The blur behind the bars. 1.6.10 is the newest that Kotlin 2.1 and this Compose can read;
+    // it asks for no permission.
+    implementation("dev.chrisbanes.haze:haze:1.6.10")
+
     // Encrypted-at-rest storage for messages, credentials and the app-lock PIN.
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     // Biometric / device-credential unlock for the locker.

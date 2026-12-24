@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -43,7 +40,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -101,23 +97,6 @@ fun AppHeader(
         }
     }
 }
-
-/**
- * What a bar sits on, put once around the whole bar: the inbox's header and search field are
- * one bar, not two.
- *
- * Lists used to stop at the edge of their bars. They now run on underneath, taking the bars'
- * height as [clearOfBars] padding, so a bar has to hide what scrolls beneath it — for now with
- * the screen's own background, which looks exactly as before. The glass look replaces this and
- * nothing else.
- *
- * It also stops touches. With a list under the bar, a tap beside the title would otherwise go
- * straight through and open whichever thread had scrolled there.
- */
-@Composable
-fun Modifier.barBackdrop(): Modifier = this
-    .background(MaterialTheme.colorScheme.background)
-    .pointerInput(Unit) {}
 
 /** Rounds a text field and draws the outline that sets it apart from the page. */
 @Composable
@@ -221,7 +200,7 @@ fun SectionLabel(text: String) {
 
 /**
  * A grouped settings surface. Related rows sit together on a single rounded,
- * lightly-raised card — the pattern that separates a "settings form" from a
+ * pane of glass — the pattern that separates a "settings form" from a
  * finished app. An optional caption sits quietly above the card.
  */
 @Composable
@@ -240,13 +219,7 @@ fun SettingsGroup(
                 modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
             )
         }
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(18.dp),
-            tonalElevation = 2.dp,
-            shadowElevation = 1.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        Box(Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp))) {
             Column(Modifier.padding(vertical = 4.dp)) { content() }
         }
     }

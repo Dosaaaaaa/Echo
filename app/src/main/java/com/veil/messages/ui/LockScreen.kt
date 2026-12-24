@@ -131,9 +131,8 @@ fun LockScreen(
     }
     val onBackspace = { if (!busy) { entry = entry.dropLast(1); error = null } }
 
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()
-    ) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { Glow() }
+    BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
         // Stacked, the locker wants ~710dp of height. A landscape phone offers less than half
         // that, and the fixed layout simply overflowed: everything below the first keypad row
         // fell off the bottom, leaving 1, 2 and 3 as the only reachable digits — no way to
@@ -317,8 +316,8 @@ private fun Keypad(
 @Composable
 private fun KeypadButton(label: String, size: Dp, onClick: () -> Unit) {
     Box(
-        Modifier.size(size).clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant).clickable { onClick() },
+        Modifier.size(size).glass(CircleShape, solid = MaterialTheme.colorScheme.surfaceVariant)
+            .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(
