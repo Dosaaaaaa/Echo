@@ -20,8 +20,13 @@ import androidx.compose.ui.graphics.toArgb
 internal class Water {
     private val shader = RuntimeShader(SOURCE)
 
-    /** [phase] runs from 0 to 2π and starts again. Only whole multiples of it are used, so it never jumps. */
-    fun DrawScope.draw(phase: Float, deep: Color, mid: Color, bright: Color) {
+    /**
+     * [phase] runs from 0 to 2π and starts again. Only whole multiples of it are used, so it never
+     * jumps. [down] is how far below the top of the page this piece of it starts.
+     */
+    fun DrawScope.draw(phase: Float, colors: List<Color>, down: Float = 0f) {
+        val (bright, deep, mid) = colors
+        shader.setFloatUniform("down", down)
         shader.setFloatUniform("size", size.width, size.height)
         shader.setFloatUniform("t", phase)
         shader.setColorUniform("deep", deep.toArgb())
@@ -34,12 +39,13 @@ internal class Water {
         const val SOURCE = """
             uniform float2 size;
             uniform float t;
+            uniform float down;
             layout(color) uniform half4 deep;
             layout(color) uniform half4 mid;
             layout(color) uniform half4 bright;
 
             half4 main(float2 at) {
-                float2 p = at / size.x * 2.6;
+                float2 p = (at + float2(0.0, down)) / size.x * 2.6;
                 // The swell: each pass bends the one before it, so no two ripples run alike.
                 p += 0.55 * float2(sin(p.y * 1.3 + t), cos(p.x * 1.1 - t));
                 p += 0.32 * float2(sin(p.y * 2.3 - 2.0 * t + 1.7), cos(p.x * 2.1 + t + 0.6));

@@ -105,5 +105,7 @@ class PaletteTest {
     @Test fun aFieldOnABarHasAVisibleEdge() = themes.forEach { (n, c) ->
         bars(c).forEach { check("$n outline on a bar", c.outline, it, 3f) }
         page(c).forEach { check("$n outline on the glow", c.outline, it, 3f) }
+        // A field is a pane of glass itself, with the page showing through it.
+        panes(c).forEach { check("$n outline round a pane", c.outline, it, 3f) }
     }
 }

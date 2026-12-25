@@ -32,7 +32,6 @@ import com.veil.messages.data.Message
 import com.veil.messages.data.MsgStatus
 import com.veil.messages.data.NO_SUBSCRIPTION
 import com.veil.messages.ui.theme.Accent
-import com.veil.messages.ui.theme.FieldFill
 import com.veil.messages.ui.theme.SecondaryText
 import com.veil.messages.util.SmsLength
 
@@ -94,7 +93,7 @@ fun ThreadSearchBar(
             },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             colors = TextFieldDefaults.colors(
-                focusedContainerColor = FieldFill, unfocusedContainerColor = FieldFill,
+                focusedContainerColor = FieldContainer, unfocusedContainerColor = FieldContainer,
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
             )
         )

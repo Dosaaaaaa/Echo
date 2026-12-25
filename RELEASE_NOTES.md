@@ -1,5 +1,13 @@
 # Echo — Release Notes
 
+## v1.19-echo — 25 December 2026
+
+### Changed
+
+- **The water fills the whole screen.** It used to stop below Unread and Archived. It now runs
+  behind the title, the search box and the message box as well, and what you scroll fades out under
+  the title instead of blurring. Before Android 13 the bars still blur.
+
 ## v1.18-echo — 25 December 2026
 
 ### Changed

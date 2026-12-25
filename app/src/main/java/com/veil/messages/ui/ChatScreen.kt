@@ -84,7 +84,6 @@ import com.veil.messages.data.Trash
 import com.veil.messages.ui.theme.Accent
 import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.Divider
-import com.veil.messages.ui.theme.FieldFill
 import com.veil.messages.ui.theme.OnAccent
 import com.veil.messages.ui.theme.OnAvatar
 import com.veil.messages.ui.theme.SecondaryText
@@ -449,8 +448,8 @@ fun ChatScreen(
                                 maxLines = 5,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                                 colors = TextFieldDefaults.colors(
-                                    focusedContainerColor = FieldFill,
-                                    unfocusedContainerColor = FieldFill,
+                                    focusedContainerColor = FieldContainer,
+                                    unfocusedContainerColor = FieldContainer,
                                     focusedIndicatorColor = Color.Transparent,
                                     unfocusedIndicatorColor = Color.Transparent,
                                     disabledIndicatorColor = Color.Transparent

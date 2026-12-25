@@ -36,6 +36,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.veil.messages.ui.theme.surfaceBrush
+import com.veil.messages.ui.theme.GlassSheen
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
@@ -100,7 +102,12 @@ fun AppHeader(
 
 /** Rounds a text field and draws the outline that sets it apart from the page. */
 @Composable
-fun Modifier.fieldEdge(shape: Shape): Modifier = clip(shape).border(1.dp, FieldOutline, shape)
+fun Modifier.fieldEdge(shape: Shape): Modifier =
+    (if (WATER) clip(shape).background(surfaceBrush(GlassSheen)) else clip(shape)).border(1.dp, FieldOutline, shape)
+
+/** What a field inside [fieldEdge] is filled with: nothing, where the edge has made it a pane. */
+val FieldContainer: Color
+    @Composable get() = if (WATER) Color.Transparent else FieldFill
 
 /**
  * A Scaffold's padding handed to a list as its contentPadding, where it used to be applied
@@ -173,8 +180,8 @@ fun SearchField(
             }
         },
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = FieldFill,
-            unfocusedContainerColor = FieldFill,
+            focusedContainerColor = FieldContainer,
+            unfocusedContainerColor = FieldContainer,
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent,
             disabledIndicatorColor = Color.Transparent

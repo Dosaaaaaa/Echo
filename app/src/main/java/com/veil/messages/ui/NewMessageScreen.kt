@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.sp
 import com.veil.messages.data.ContactStore
 import com.veil.messages.ui.theme.Accent
 import com.veil.messages.ui.theme.Divider
-import com.veil.messages.ui.theme.FieldFill
 import com.veil.messages.ui.theme.OnAvatar
 import com.veil.messages.ui.theme.Positive
 import com.veil.messages.ui.theme.SecondaryText
@@ -186,8 +185,8 @@ fun NewMessageScreen(
                     placeholder = { Text("Text Message", color = SecondaryText) },
                     maxLines = 5,
                     colors = TextFieldDefaults.colors(
-                        focusedContainerColor = FieldFill,
-                        unfocusedContainerColor = FieldFill,
+                        focusedContainerColor = FieldContainer,
+                        unfocusedContainerColor = FieldContainer,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
                         disabledIndicatorColor = Color.Transparent

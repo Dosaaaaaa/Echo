@@ -24,7 +24,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.annotation.RequiresApi
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.layer.CompositingStrategy as LayerStrategy
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.layout
@@ -70,11 +82,17 @@ import kotlin.math.sin
  */
 val GLASS = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
+/** Whether the page is [Water], which then runs through the bars and the fields as well. */
+val WATER = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
 private val LocalHaze = staticCompositionLocalOf<HazeState?> { null }
+
+/** One tide for a whole screen, so a bar's water moves in step with the page's. */
+private val LocalPhase = staticCompositionLocalOf<FloatState?> { null }
 
 /**
  * The frame every screen is hung on: the glow at the back, the content over it, and bars that
- * blur both.
+ * let the glow through and the content not.
  */
 @Composable
 fun GlassScaffold(
@@ -84,7 +102,8 @@ fun GlassScaffold(
     content: @Composable (PaddingValues) -> Unit
 ) {
     val haze = rememberHazeState()
-    CompositionLocalProvider(LocalHaze provides haze) {
+    val phase = glowPhase()
+    CompositionLocalProvider(LocalHaze provides haze, LocalPhase provides phase) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = topBar, bottomBar = bottomBar, snackbarHost = snackbarHost
@@ -103,12 +122,10 @@ fun Glow() {
     if (!GLASS) return
     val base = MaterialTheme.colorScheme.background
     val colors = GlowColors
-    val phase = glowPhase()
-    val water = remember { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Water() else null }
-    if (water != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        Canvas(Modifier.fillMaxSize().smallAndKept()) {
-            with(water) { draw(phase.floatValue, deep = colors[1], mid = colors[2], bright = colors[0]) }
-        }
+    val phase = LocalPhase.current ?: glowPhase()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val water = remember { Water() }
+        Canvas(Modifier.fillMaxSize().smallAndKept()) { with(water) { draw(phase.floatValue, colors) } }
         return
     }
     Canvas(Modifier.fillMaxSize()) {
@@ -222,6 +239,10 @@ fun Modifier.frosted(shape: Shape): Modifier =
  * What a bar sits on, put once around the whole bar: the inbox's header and search field are
  * one bar, not two.
  *
+ * On [WATER] a bar is the page again, drawn over what scrolls under it: the same ripples in the
+ * same places, so nothing shows where one ends and the other begins, and a message slipping under
+ * the title simply fades out. Before Android 13 it is a blur, and the rest of this is about that.
+ *
  * Lists run on underneath the bars, taking their height as [clearOfBars] padding, and the bar
  * blurs what scrolls there. The blur alone would not keep a title readable with a solid bubble
  * passing under it, so it is tinted with the page's own colour, as strongly as PaletteTest needs.
@@ -237,6 +258,10 @@ fun Modifier.frosted(shape: Shape): Modifier =
 @Composable
 fun Modifier.barBackdrop(atFoot: Boolean = false): Modifier {
     if (!GLASS) return background(MaterialTheme.colorScheme.background).pointerInput(Unit) {}
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        return waterOver(atFoot).pointerInput(Unit) {}
+            .padding(top = if (atFoot) MELT_FOOT else 0.dp, bottom = if (atFoot) 0.dp else MELT)
+    }
     if (!atFoot) {
         val melt = with(LocalDensity.current) { MELT.toPx() }
         return blurBehind(remember(melt) { MeltAway(melt) }).pointerInput(Unit) {}.padding(bottom = MELT)
@@ -249,6 +274,38 @@ fun Modifier.barBackdrop(atFoot: Boolean = false): Modifier {
 }
 
 private val MELT = 20.dp
+
+/** Shorter, because it is taken from the messages. */
+private val MELT_FOOT = 12.dp
+
+/** The page's own water over whatever is behind, fading out along the side that faces the content. */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+private fun Modifier.waterOver(atFoot: Boolean): Modifier {
+    val water = remember { Water() }
+    val colors = GlowColors
+    val phase = LocalPhase.current ?: glowPhase()
+    var down by remember { mutableFloatStateOf(0f) }
+    return onGloballyPositioned { down = it.positionInRoot().y }.drawWithCache {
+        // Small and kept, for the reasons given at [smallAndKept].
+        val layer = obtainGraphicsLayer().apply { compositingStrategy = LayerStrategy.Offscreen }
+        val small = IntSize((size.width / SHRINK).toInt() + 1, (size.height / SHRINK).toInt() + 1)
+        val melt = (if (atFoot) MELT_FOOT else MELT).toPx() / SHRINK
+        val tall = size.height / SHRINK
+        val fade =
+            if (atFoot) Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, melt)
+            else Brush.verticalGradient(listOf(Color.Black, Color.Transparent), tall - melt, tall)
+        onDrawBehind {
+            val p = phase.floatValue
+            val from = down / SHRINK
+            layer.record(size = small) {
+                with(water) { draw(p, colors, from) }
+                drawRect(fade, blendMode = BlendMode.DstIn)
+            }
+            clipRect { scale(SHRINK.toFloat(), Offset.Zero) { drawLayer(layer) } }
+        }
+    }
+}
 
 /** Whole, but for the last [melt] pixels of its height, over which it fades to nothing. */
 private class MeltAway(private val melt: Float) : ShaderBrush() {
