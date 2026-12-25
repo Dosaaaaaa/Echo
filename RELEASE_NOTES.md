@@ -1,5 +1,14 @@
 # Echo — Release Notes
 
+## v1.18-echo — 25 December 2026
+
+### Changed
+
+- **Clearer glass, over water.** Soft ripples of light drift behind every screen, and the panes over
+  them are whiter, rounder and thick at the rim. It is nearly white in the light theme. If your phone
+  is set to remove animations the water is still, and before Android 13 the page keeps its slow
+  drifting light instead.
+
 ## v1.17-echo — 25 December 2026
 
 ### Changed
