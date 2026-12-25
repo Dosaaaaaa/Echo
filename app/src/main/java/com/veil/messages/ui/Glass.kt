@@ -25,6 +25,10 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.LinearGradientShader
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
@@ -101,15 +105,17 @@ fun Glow() {
     val colors = GlowColors
     val phase = glowPhase()
     val water = remember { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Water() else null }
+    if (water != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Canvas(Modifier.fillMaxSize().smallAndKept()) {
+            with(water) { draw(phase.floatValue, deep = colors[1], mid = colors[2], bright = colors[0]) }
+        }
+        return
+    }
     Canvas(Modifier.fillMaxSize()) {
         drawRect(base)
         // Read here and nowhere else, so a step of the drift redraws this and recomposes nothing.
         val p = phase.floatValue
         val (a, b, c) = colors
-        if (water != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            with(water) { draw(p, deep = b, mid = c, bright = a) }
-            return@Canvas
-        }
         light(a, 0.15f + 0.12f * sin(p), 0.10f + 0.06f * cos(p), 0.95f)
         light(b, 0.95f + 0.10f * cos(p), 0.48f + 0.08f * sin(p), 0.85f)
         light(c, 0.20f + 0.14f * cos(p + 2f), 0.95f + 0.05f * sin(p + 2f), 0.90f)
@@ -117,6 +123,28 @@ fun Glow() {
         reflection(c, 0.78f + 0.16f * cos(p), 0.09f)
     }
 }
+
+/**
+ * Draws at a quarter of the size and stretches it, into a layer that is kept until the water itself
+ * moves. The bars blur everything behind them, so a scroll redraws the page on every frame, and
+ * working the ripples out again each time made one frame in five late. They are soft enough that
+ * the smaller drawing cannot be told from the full one.
+ */
+private fun Modifier.smallAndKept(): Modifier = layout { measurable, constraints ->
+    val w = constraints.maxWidth
+    val h = constraints.maxHeight
+    val small = measurable.measure(Constraints.fixed((w + SHRINK - 1) / SHRINK, (h + SHRINK - 1) / SHRINK))
+    layout(w, h) {
+        small.placeWithLayer(0, 0) {
+            scaleX = SHRINK.toFloat()
+            scaleY = SHRINK.toFloat()
+            transformOrigin = TransformOrigin(0f, 0f)
+            compositingStrategy = CompositingStrategy.Offscreen
+        }
+    }
+}
+
+private const val SHRINK = 4
 
 private fun DrawScope.light(color: Color, x: Float, y: Float, r: Float) {
     val center = Offset(size.width * x, size.height * y)
@@ -137,10 +165,10 @@ private fun DrawScope.reflection(color: Color, at: Float, half: Float) {
 }
 
 private const val DRIFT_MS = 40_000L
-private const val STEP_MS = 50L
+private const val STEP_MS = 80L
 
 /**
- * Where the drift has got to. It moves a fraction of a pixel at a time, so twenty steps a second
+ * Where the drift has got to. It moves a fraction of a pixel at a time, so twelve steps a second
  * look the same as sixty and leave the battery alone, and it stops whenever Echo is not in front.
  * Taken off the clock rather than counted, so two screens crossfading agree on it.
  *
