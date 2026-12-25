@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -32,7 +33,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.veil.messages.R
+import com.veil.messages.data.AutoBackup
 import com.veil.messages.data.BackupPayload
+import com.veil.messages.util.BackupFolder
 import com.veil.messages.data.Retention
 import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.Positive
@@ -156,6 +159,17 @@ fun RestoreConfirmDialog(
                 }
                 DetailLine("Written by", "Echo ${payload.appVersion}")
 
+                if (payload.unreadable > 0) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        pluralStringResource(R.plurals.restore_unreadable, payload.unreadable, payload.unreadable),
+                        fontSize = 13.sp, color = DangerRed, lineHeight = 18.sp
+                    )
+                }
+                if (payload.automaticEvery > 0 && !AutoBackup.state.value.on && BackupFolder.SUPPORTED) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(stringResource(R.string.restore_continues), fontSize = 13.sp, lineHeight = 18.sp)
+                }
                 Spacer(Modifier.height(14.dp))
                 Text(
                     "Nothing on this phone is deleted. Anything you already have is skipped, " +

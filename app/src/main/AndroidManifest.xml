@@ -127,6 +127,13 @@
             </intent-filter>
         </receiver>
 
+        <!-- Backs Echo up on a schedule. Exported because the system starts it; only the system holds
+             the permission that lets anything reach it. -->
+        <service
+            android:name=".util.BackupJob"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- "Lock Echo" in the quick settings. Exported because the system draws it; only the
              system holds the permission that lets anything reach it. -->
         <service

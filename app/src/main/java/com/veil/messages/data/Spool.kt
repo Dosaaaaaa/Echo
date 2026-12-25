@@ -148,6 +148,9 @@ class Spool(private val dir: File) {
         Drained(applied, damaged)
     }
 
+    /** The entries exactly as they lie, by file name. For [AutoBackup], which cannot open them either. */
+    fun rawFiles(): Map<String, ByteArray> = synchronized(this) { files().associate { it.name to it.readBytes() } }
+
     /** Empties the spool. Used by the debug rig and when a restore has made it irrelevant. */
     fun clear() = synchronized(this) {
         dir.listFiles()?.forEach { if (it.name.endsWith(SUFFIX) || it.name.endsWith(".tmp")) it.delete() }

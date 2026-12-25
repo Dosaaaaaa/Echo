@@ -1540,6 +1540,16 @@ permissions" — it is *find the system component that already holds it.*
 
 ## Parking lot
 
+- **Automatic backup was built out of turn**, asked for on 25 December 2026. `data/AutoBackup.kt`,
+  `data/SealedBackup.kt`, `util/BackupFolder.kt`, `util/BackupJob.kt`; no permission added, and
+  `RECEIVE_BOOT_COMPLETED`, already in the ledger, is what lets the job outlive a restart. Proved on
+  an emulator by uninstalling: 8 452 messages came back identical. Still open:
+  - After a reinstall the old file is no longer Echo's to delete, so it stays beside the new one.
+  - Look, auto-lock, retention and scheduled texts are not carried. A scheduled text restored
+    beside the phone that still holds it would be sent twice, so that one needs a decision.
+  - A failure is only said in Settings. Several in a row deserve a notification.
+  - S14's picture parts must be added to `SealedBackup.Files` when they get a store of their own.
+
 Anything found mid-session that is out of that session's scope. Move it into a
 session above, or delete it.
 

@@ -347,7 +347,7 @@
     <string name="privacy_title">Private by design</string>
     <string name="privacy_body">Your messages are encrypted with your passcode, which Echo never stores. Contacts, drafts and scheduled texts are encrypted by your phone instead. No Google services, no analytics, no cloud.</string>
     <string name="offline_title">Fully offline</string>
-    <string name="offline_body">Echo has no internet permission, so it can\'t send anything online. Texts travel over your mobile network, and Echo only puts messages in a file when you ask it to.</string>
+    <string name="offline_body">Echo has no internet permission, so it can\'t send anything online. Texts travel over your mobile network, and Echo only puts messages in a file if you ask for a backup or save a conversation.</string>
 
     <plurals name="import_done">
         <item quantity="one">Imported %1$d message</item>
@@ -355,4 +355,59 @@
     </plurals>
     <string name="import_failed">Couldn\'t read the texts on your phone. Nothing was changed.</string>
     <string name="import_not_allowed">Echo needs permission to read your old texts. You can allow it in your phone\'s settings for Echo.</string>
+
+    <string name="export_backup_body">Save your messages, contacts and settings to one encrypted file, wherever you choose. Keep it off this phone, and it gets you back if the phone is lost.</string>
+    <string name="export_passphrase_title">Choose a backup passphrase</string>
+    <string name="export_passphrase_go">Choose file</string>
+
+    <!-- Automatic backup. The folder is a path such as Documents/Echo. -->
+    <string name="auto_backup_title">Automatic backup</string>
+    <string name="auto_backup_off">Off. Turn it on to keep an encrypted copy that survives uninstalling Echo.</string>
+    <!-- 1: "Every 12 hours". 2: "5 minutes ago". -->
+    <string name="auto_backup_on">%1$s. Last checked %2$s.</string>
+    <string name="auto_backup_failed">The last backup didn\'t work. Tap to see more.</string>
+    <string name="auto_backup_failed_more">The last backup didn\'t work. Your previous one is untouched. Check that the phone has free space, then tap Back up now.</string>
+    <string name="auto_backup_unsupported">Needs Android 10 or later. You can still export a backup below.</string>
+    <string name="auto_backup_every">Back up every</string>
+    <string name="auto_backup_range">From 30 minutes to 7 days. Your phone may run it a little late.</string>
+    <string name="every_minutes">Minutes</string>
+    <string name="every_hours">Hours</string>
+    <string name="every_days">Days</string>
+    <plurals name="every_minutes">
+        <item quantity="one">Every minute</item>
+        <item quantity="other">Every %1$d minutes</item>
+    </plurals>
+    <plurals name="every_hours">
+        <item quantity="one">Every hour</item>
+        <item quantity="other">Every %1$d hours</item>
+    </plurals>
+    <plurals name="every_days">
+        <item quantity="one">Every day</item>
+        <item quantity="other">Every %1$d days</item>
+    </plurals>
+    <string name="just_now">just now</string>
+    <string name="auto_backup_none_yet">No backup made yet.</string>
+    <!-- 1: folder. 2: "5 minutes ago". 3: size. -->
+    <string name="auto_backup_where">In %1$s, saved %2$s (%3$s). Each new backup replaces the last, so messages you delete leave it too.</string>
+    <string name="auto_backup_lost_phone">It\'s on this phone only. Copy it somewhere else now and then in case the phone is lost.</string>
+    <string name="auto_backup_now">Back up now</string>
+    <string name="auto_backup_passphrase">Change passphrase</string>
+    <string name="auto_backup_turn_off">Turn off</string>
+    <string name="auto_backup_turn_on">Turn on</string>
+    <string name="auto_backup_not_now">Not now</string>
+    <string name="auto_backup_offer_title">Back up automatically</string>
+    <string name="auto_backup_offer_body">Echo can keep an encrypted copy of everything in %1$s, renewed every 12 hours. It stays there if you uninstall Echo, so you can get your messages back. Choose a passphrase to protect it.</string>
+    <string name="auto_backup_working">Backing up…</string>
+    <string name="auto_backup_saved">Backed up to %1$s</string>
+    <string name="auto_backup_unchanged">Your backup is already up to date</string>
+    <string name="auto_backup_not_saved">Couldn\'t back up. Any earlier backup is untouched.</string>
+    <string name="welcome_back_title">Used Echo before?</string>
+    <string name="welcome_back_body">If you have a backup, you can bring your messages back now. Automatic backups are in %1$s.</string>
+    <string name="welcome_back_restore">Restore a backup</string>
+    <string name="welcome_back_fresh">Start fresh</string>
+    <string name="restore_continues">Echo will carry on backing up automatically with this passphrase.</string>
+    <plurals name="restore_unreadable">
+        <item quantity="one">%1$d part of this file is damaged and can\'t be restored. The rest is fine.</item>
+        <item quantity="other">%1$d parts of this file are damaged and can\'t be restored. The rest is fine.</item>
+    </plurals>
 </resources>

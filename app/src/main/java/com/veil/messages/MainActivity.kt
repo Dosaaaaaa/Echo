@@ -57,6 +57,7 @@ import com.veil.messages.data.Restore
 import com.veil.messages.data.Retention
 import com.veil.messages.data.Scheduled
 import com.veil.messages.data.ScheduledMessage
+import com.veil.messages.data.AutoBackup
 import com.veil.messages.data.SecureStore
 import com.veil.messages.data.Trash
 import com.veil.messages.data.keepsDraft
@@ -66,6 +67,7 @@ import com.veil.messages.lock.LockState
 import com.veil.messages.sms.SmsImporter
 import com.veil.messages.sms.Scheduler
 import com.veil.messages.sms.SmsSender
+import com.veil.messages.ui.AutoBackupSetup
 import com.veil.messages.ui.ChatScreen
 import com.veil.messages.ui.ContactsScreen
 import com.veil.messages.ui.ConversationListScreen
@@ -80,7 +82,9 @@ import com.veil.messages.ui.RestorePassphraseDialog
 import com.veil.messages.ui.RetentionDialog
 import com.veil.messages.ui.SettingsScreen
 import com.veil.messages.ui.SpamScreen
+import com.veil.messages.ui.WelcomeBackDialog
 import com.veil.messages.ui.theme.VeilTheme
+import com.veil.messages.util.BackupFolder
 import com.veil.messages.util.ComposeIntent
 import com.veil.messages.util.Contacts
 import com.veil.messages.util.DefaultSms
@@ -98,6 +102,8 @@ import java.util.UUID
 private const val IMPORTED_FLAG = "sms_imported_v1"
 private const val DEFAULT_PROMPTED_FLAG = "default_sms_prompted_v1"
 private const val OPTIONAL_PERMS_FLAG = "optional_perms_asked_v1"
+private const val WELCOMED_FLAG = "welcomed_v1"
+private const val AUTO_BACKUP_OFFERED_FLAG = "auto_backup_offered_v1"
 
 /** What Echo cannot work without. */
 private val SMS_PERMS = arrayOf(
@@ -461,13 +467,45 @@ private fun AppRoot(
     var restorePayload by remember { mutableStateOf<BackupPayload?>(null) }
     var restoreError by remember { mutableStateOf<String?>(null) }
     var restoreBusy by remember { mutableStateOf(false) }
+    // Kept until the restore is confirmed, so an automatic backup can carry on under it.
+    var restorePassphrase by remember { mutableStateOf<String?>(null) }
+
+    // "Used Echo before?", and then the offer to back up. Up here so that locking keeps them.
+    var welcoming by remember { mutableStateOf(false) }
+    var offeringBackup by remember { mutableStateOf(false) }
+
+    fun backUpNow() {
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) { AutoBackup.run(activity) }
+            Toast.makeText(
+                activity,
+                when (outcome) {
+                    AutoBackup.Outcome.SAVED ->
+                        activity.getString(R.string.auto_backup_saved, BackupFolder.path(activity))
+                    AutoBackup.Outcome.UNCHANGED -> activity.getString(R.string.auto_backup_unchanged)
+                    else -> activity.getString(R.string.auto_backup_not_saved)
+                },
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    fun turnOnAutoBackup(passphrase: String, every: Long? = null) {
+        Toast.makeText(activity, R.string.auto_backup_working, Toast.LENGTH_SHORT).show()
+        scope.launch {
+            withContext(Dispatchers.IO) { AutoBackup.turnOn(activity, passphrase, every) }
+            SecureStore.putString(AUTO_BACKUP_OFFERED_FLAG, "1")
+            backUpNow()
+        }
+    }
 
     fun endRestore() {
         restoreBytes = null; restorePayload = null; restoreError = null; restoreBusy = false
+        restorePassphrase = null
     }
 
     val restoreLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
+        remember { BackupFolder.Pick() }
     ) { uri ->
         if (uri != null) {
             scope.launch {
@@ -606,6 +644,21 @@ private fun AppRoot(
             if (SmsImporter.importExisting(activity) != null) SecureStore.putString(IMPORTED_FLAG, "1")
         }
         if (SecureStore.getString(IMPORTED_FLAG) != null) SmsImporter.handBack(activity)
+    }
+
+    // An empty Echo may be one that was uninstalled, so it asks once. Keyed off the messages as they
+    // are before the import above has had time to add any.
+    LaunchedEffect(Unit) {
+        if (SecureStore.getString(WELCOMED_FLAG) == null && !welcoming) {
+            if (MessageStore.conversations.value.isEmpty()) welcoming = true
+            else SecureStore.putString(WELCOMED_FLAG, "1")
+        }
+    }
+    LaunchedEffect(welcoming, conversations.isEmpty(), restoreBytes == null && restorePayload == null) {
+        if (!welcoming && SecureStore.getString(WELCOMED_FLAG) != null && conversations.isNotEmpty() &&
+            restoreBytes == null && restorePayload == null && BackupFolder.SUPPORTED &&
+            !AutoBackup.state.value.on && SecureStore.getString(AUTO_BACKUP_OFFERED_FLAG) == null
+        ) offeringBackup = true
     }
 
     // Offer to become the default SMS app once, for reliable delivery.
@@ -841,6 +894,8 @@ private fun AppRoot(
                     LockState.beginTrustedExcursion()
                     exportLauncher.launch(backupFileName())
                 },
+                onAutoBackup = { turnOnAutoBackup(it) },
+                onBackUpNow = { backUpNow() },
                 onRestoreBackup = {
                     LockState.beginTrustedExcursion()
                     // Any file: a backup can be renamed, and file managers disagree about
@@ -862,11 +917,17 @@ private fun AppRoot(
             payload = pendingPayload,
             onDismiss = { endRestore() },
             onConfirm = {
+                val passphrase = restorePassphrase
+                val carryOn = passphrase != null && pendingPayload.automaticEvery > 0 &&
+                    BackupFolder.SUPPORTED && !AutoBackup.state.value.on
+                // Said here rather than after, or the offer to back up would slip in between.
+                if (carryOn) SecureStore.putString(AUTO_BACKUP_OFFERED_FLAG, "1")
                 endRestore()
                 scope.launch {
                     // Writes every store — off the main thread, like the export.
                     val result = withContext(Dispatchers.IO) { Restore.apply(pendingPayload) }
                     Toast.makeText(activity, result.summary, Toast.LENGTH_LONG).show()
+                    if (carryOn) turnOnAutoBackup(passphrase!!, pendingPayload.automaticEvery)
                 }
             }
         )
@@ -882,12 +943,26 @@ private fun AppRoot(
                     }
                     restoreBusy = false
                     decoded
-                        .onSuccess { restoreError = null; restorePayload = it }
+                        .onSuccess { restoreError = null; restorePassphrase = passphrase; restorePayload = it }
                         // A wrong passphrase keeps the prompt open rather than dumping the
                         // user back to Settings to pick the file all over again.
                         .onFailure { restoreError = it.message ?: "Couldn't read that backup." }
                 }
             }
+        )
+        welcoming -> WelcomeBackDialog(
+            onRestore = {
+                welcoming = false
+                SecureStore.putString(WELCOMED_FLAG, "1")
+                LockState.beginTrustedExcursion()
+                restoreLauncher.launch(arrayOf("*/*"))
+            },
+            onFresh = { welcoming = false; SecureStore.putString(WELCOMED_FLAG, "1") }
+        )
+        offeringBackup -> AutoBackupSetup(
+            alreadyOn = false,
+            onDismiss = { offeringBackup = false; SecureStore.putString(AUTO_BACKUP_OFFERED_FLAG, "1") },
+            onConfirm = { offeringBackup = false; turnOnAutoBackup(it) }
         )
     }
 }

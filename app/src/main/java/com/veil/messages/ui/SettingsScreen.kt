@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.*
@@ -48,7 +50,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.veil.messages.R
+import com.veil.messages.data.AutoBackup
 import com.veil.messages.data.Backup
 import com.veil.messages.data.KeepFor
 import com.veil.messages.data.QuickReplies
@@ -60,6 +64,7 @@ import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.Divider
 import com.veil.messages.ui.theme.Positive
 import com.veil.messages.ui.theme.SecondaryText
+import com.veil.messages.util.BackupFolder
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,12 +76,31 @@ fun SettingsScreen(
     onChangePin: () -> Unit,
     onKeepFor: (KeepFor) -> Unit,
     onExportBackup: (passphrase: String) -> Unit,
+    onAutoBackup: (passphrase: String) -> Unit,
+    onBackUpNow: () -> Unit,
     onRestoreBackup: () -> Unit,
     onBack: () -> Unit
 ) {
     var askingPassphrase by remember { mutableStateOf(false) }
     var askingKeepFor by remember { mutableStateOf(false) }
     val retention by Retention.policy.collectAsState()
+    val auto by AutoBackup.state.collectAsState()
+    var askingAuto by remember { mutableStateOf(false) }
+    var settingUpAuto by remember { mutableStateOf(false) }
+    val settingsContext = LocalContext.current
+
+    if (settingUpAuto) AutoBackupSetup(
+        alreadyOn = auto.on,
+        onDismiss = { settingUpAuto = false },
+        onConfirm = { settingUpAuto = false; onAutoBackup(it) }
+    ) else if (askingAuto) AutoBackupDialog(
+        state = auto,
+        onEvery = { askingAuto = false; AutoBackup.setEvery(settingsContext, it) },
+        onNow = onBackUpNow,
+        onPassphrase = { askingAuto = false; settingUpAuto = true },
+        onOff = { askingAuto = false; AutoBackup.turnOff(settingsContext) },
+        onDismiss = { askingAuto = false }
+    )
 
     if (askingKeepFor) RetentionDialog(
         policy = retention,
@@ -180,11 +204,19 @@ fun SettingsScreen(
             // only way a history survives a lost phone.
             SettingsGroup(caption = "Backup") {
                 ActionRow(
+                    icon = Icons.Filled.Schedule, iconTint = Accent,
+                    title = stringResource(R.string.auto_backup_title),
+                    subtitle = autoBackupSummary(auto),
+                    onClick = {
+                        if (BackupFolder.SUPPORTED) { if (auto.on) askingAuto = true else settingUpAuto = true }
+                    },
+                    chevron = BackupFolder.SUPPORTED
+                )
+                RowDivider()
+                ActionRow(
                     icon = Icons.Filled.Backup, iconTint = Accent,
                     title = "Export encrypted backup",
-                    subtitle = "Save your messages, contacts and settings to one encrypted " +
-                        "file. Echo keeps no other copy — if this phone is lost, this file " +
-                        "is the only way back.",
+                    subtitle = stringResource(R.string.export_backup_body),
                     onClick = { askingPassphrase = true }
                 )
                 RowDivider()
@@ -357,7 +389,14 @@ fun SettingsScreen(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BackupPassphraseDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+internal fun BackupPassphraseDialog(
+    onDismiss: () -> Unit,
+    title: String = stringResource(R.string.export_passphrase_title),
+    intro: String? = null,
+    confirm: String = stringResource(R.string.export_passphrase_go),
+    dismiss: String = stringResource(R.string.action_cancel),
+    onConfirm: (String) -> Unit
+) {
     var passphrase by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
     var reveal by remember { mutableStateOf(false) }
@@ -368,9 +407,15 @@ private fun BackupPassphraseDialog(onDismiss: () -> Unit, onConfirm: (String) ->
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Choose a backup passphrase") },
+        // A tap that misses would throw away a passphrase half typed.
+        properties = DialogProperties(dismissOnClickOutside = false),
+        title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (intro != null) {
+                    Text(intro, fontSize = 14.sp, lineHeight = 19.sp)
+                    Spacer(Modifier.height(10.dp))
+                }
                 Text(
                     "This is not your Echo passcode. A backup file can be copied and guessed " +
                         "at forever, so it needs a longer secret of its own — at least " +
@@ -419,6 +464,10 @@ private fun BackupPassphraseDialog(onDismiss: () -> Unit, onConfirm: (String) ->
                         keyboardType = KeyboardType.Password,
                         imeAction = ImeAction.Done
                     ),
+                    // The keyboard covers the buttons, so its own key does the same.
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (ready) onConfirm(passphrase) else defaultKeyboardAction(ImeAction.Done)
+                    }),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -433,10 +482,10 @@ private fun BackupPassphraseDialog(onDismiss: () -> Unit, onConfirm: (String) ->
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(passphrase) }, enabled = ready) {
-                Text("Choose file")
+                Text(confirm)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(dismiss) } }
     )
 }
 

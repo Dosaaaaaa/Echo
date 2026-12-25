@@ -161,6 +161,22 @@ class RecordStore(
         Snapshot(records, damaged)
     }
 
+    /**
+     * The record files exactly as they lie, by file name. Needs no key and opens nothing: it is how
+     * [AutoBackup] copies an archive that is locked.
+     */
+    fun rawFiles(): Map<String, ByteArray> = synchronized(this) {
+        dir.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(SUFFIX) }
+            .associate { it.name to it.readBytes() }
+    }
+
+    /** What is inside a file from [rawFiles], if it is what its name says. */
+    internal fun open(name: String, raw: ByteArray): ByteArray? {
+        val keys = keys() ?: return null
+        val (id, value) = decode(keys, raw) ?: return null
+        return value.takeIf { fileName(keys, id) == name }
+    }
+
     /** Empties the directory. Used before re-writing it from scratch during a migration. */
     fun clear() = synchronized(this) {
         dir.listFiles()?.forEach { if (it.name.endsWith(SUFFIX) || it.name.endsWith(".tmp")) it.delete() }

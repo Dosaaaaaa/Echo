@@ -1,5 +1,25 @@
 # Echo — Release Notes
 
+## v1.20-echo — 25 December 2026
+
+### Added
+
+- **Automatic backup.** Echo can keep an encrypted copy of your messages, contacts, pins, blocked
+  numbers and drafts in your phone's Documents folder. Choose a passphrase once and it is renewed
+  every 12 hours, or as often as you like from 30 minutes to 7 days, even while Echo is locked. Each
+  backup replaces the one before it, and only once it has been checked. Find it in Settings under
+  **Backup**. It needs Android 10.
+
+- **Uninstalling no longer loses everything.** The backup stays when Echo goes. Install Echo again
+  and it asks whether you have used it before, opens the right folder, and carries on backing up once
+  your messages are back.
+
+### Good to know
+
+- The passphrase is not your passcode, and nobody can recover it. Write it down.
+- The file is on this phone. Copy it somewhere else now and then in case the phone is lost.
+- Your theme, auto-lock time and scheduled texts are not in it.
+
 ## v1.19-echo — 25 December 2026
 
 ### Changed

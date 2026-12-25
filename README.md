@@ -23,7 +23,8 @@ Echo's visual language and security model but installs as a separate app.
   plus optional fingerprint/face unlock. The app re-locks when it goes to the
   background, on a configurable auto-lock timeout, and applies escalating
   cooldowns after repeated wrong guesses.
-- **No backups.** Cloud and device-transfer backups are disabled for all app data.
+- **No cloud backups.** Cloud and device-transfer backups are disabled for all app data. Echo's
+  own backups are encrypted files that stay where you put them.
 - **No tracking.** No analytics SDKs, no Play Services, no crash reporters.
 
 ## Features
@@ -47,6 +48,10 @@ Echo's visual language and security model but installs as a separate app.
   nothing already on the phone is deleted, duplicates are skipped, and a half-typed draft is
   never overwritten. Your passcode is never put in the file.
 
+- **Automatic backup** — off until you choose a passphrase, then every 12 hours, or anything from 30
+  minutes to 7 days. One encrypted file in Documents/Echo, replaced each time, made even while Echo
+  is locked, and left behind if Echo is uninstalled so that a reinstall can restore from it. Needs
+  Android 10.
 - **Per-conversation drafts** — an unsent reply waits in the thread it belongs to and
   shows as a "Draft:" preview in the inbox, stored encrypted like everything else.
 - **Slide for timestamps** — drag the thread sideways to reveal every message's own
@@ -83,7 +88,8 @@ Neither reaches the network and neither prompts. They are listed here because th
 is meant to be the complete picture of what the installed app holds.
 
 Backup and restore add **no permission at all** — the Storage Access Framework hands Echo a
-URI for the single file you picked, and nothing more.
+URI for the single file you picked, and nothing more. Automatic backup adds none either: since
+Android 10 an app may put its own files in Documents, and cannot see anybody else's.
 
 ## Build
 

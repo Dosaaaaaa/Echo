@@ -1,6 +1,7 @@
 package com.veil.messages.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 import java.security.GeneralSecurityException
 import java.security.SecureRandom
@@ -120,10 +121,13 @@ object Backup {
      * one-time setup flags (`sms_imported_v1` and friends) — none of which belong to the
      * user's history, and the first of which must not travel.
      */
-    fun snapshot(appVersion: String): BackupPayload = BackupPayload(
-        exportedAt = System.currentTimeMillis(),
+    fun snapshot(appVersion: String): BackupPayload =
+        settingsOnly(appVersion, System.currentTimeMillis()).copy(conversations = MessageStore.conversations.value)
+
+    /** The same without the conversations, which is all a locked Echo can read. See [SealedBackup]. */
+    internal fun settingsOnly(appVersion: String, at: Long): BackupPayload = BackupPayload(
+        exportedAt = at,
         appVersion = appVersion,
-        conversations = MessageStore.conversations.value,
         contacts = ContactStore.current(),
         pinned = Pins.pinned.value.toList(),
         blocked = Blocklist.blocked.value.toList(),
@@ -181,6 +185,7 @@ object Backup {
      * Slow — call it off the main thread.
      */
     fun decode(bytes: ByteArray, passphrase: String): BackupPayload {
+        if (SealedBackup.looksLike(bytes)) return SealedBackup.decode(bytes, passphrase)
         val envelope = runCatching {
             json.decodeFromString(Envelope.serializer(), bytes.toString(Charsets.UTF_8))
         }.getOrElse { throw BackupError.NotABackup() }
@@ -223,7 +228,10 @@ object Backup {
      * Reads only the parts of the header that need no passphrase. Lets a caller reject or
      * describe a file before asking anyone to type a secret. Null if it isn't a backup.
      */
-    fun peek(bytes: ByteArray): Header? = runCatching {
+    fun peek(bytes: ByteArray): Header? =
+        if (SealedBackup.looksLike(bytes)) SealedBackup.peek(bytes) else peekExport(bytes)
+
+    private fun peekExport(bytes: ByteArray): Header? = runCatching {
         json.decodeFromString(Envelope.serializer(), bytes.toString(Charsets.UTF_8))
     }.getOrNull()
         ?.takeIf { it.format == FORMAT }
@@ -267,7 +275,11 @@ data class BackupPayload(
     /** [Archived], as conversation ids. */
     val archived: List<String> = emptyList(),
     val quickReplies: List<String> = emptyList(),
-    val drafts: Map<String, String> = emptyMap()
+    val drafts: Map<String, String> = emptyMap(),
+    /** How many pieces of the file could not be read. Known only while restoring. */
+    @Transient val unreadable: Int = 0,
+    /** How often the phone that made this was backing itself up, or 0 for a file saved by hand. */
+    @Transient val automaticEvery: Long = 0
 ) {
     /** Total messages across every thread — the number worth showing the user. */
     val messageCount: Int get() = conversations.sumOf { it.messages.size }

@@ -234,6 +234,21 @@ Consequences to keep in mind when touching this area:
 - **The SIM travels on the notification.** A shade reply cannot look up which line a thread
   came in on, so `SmsReceiver` puts the subscription id in the notification's reply intent.
 
+### Echo backs itself up, locked or not
+
+`AutoBackup` keeps one file in Documents/Echo, which outlives an uninstall. `SealedBackup` is the
+format, and it exists because a locked Echo cannot read a message to export one: it copies the
+record and spool files **still encrypted**, beside their keys wrapped under a passphrase when the
+feature was turned on. Things to keep true when touching it:
+
+- **The archive key is never stored for it outside that wrapping.** A copy the Keystore could open
+  would undo S07. This is also why changing how the data key is held means wrapping it again here.
+- **Write, read back, then delete the old one**, and only ever delete files this install wrote.
+- An archive that is suddenly empty never replaces a backup that was not.
+- `Backup.decode` reads both kinds of file. A new store that belongs in a backup goes in
+  `Backup.settingsOnly`, and is then in both.
+- It runs from `JobScheduler`. WorkManager would merge `WAKE_LOCK` and `ACCESS_NETWORK_STATE` in.
+
 ### Migrations rewrite a real archive — verify before you delete
 
 `MessageStore.load()` is the model. The single copy of someone's history is never deleted
@@ -314,7 +329,7 @@ R8 is on from S08 (12.8 MB → 2.5 MB). Two consequences for anything written af
 ## Releases
 
 One version bump per release, not per session. `app/build.gradle.kts` carries
-`versionCode` / `versionName` (`1.19-echo` / 18 at time of writing); `RELEASE_NOTES.md`
+`versionCode` / `versionName` (`1.20-echo` / 19 at time of writing); `RELEASE_NOTES.md`
 gets a section per release, written in the same voice as the existing entries —
 what changed for the person using it, not what changed in the code.
 

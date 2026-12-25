@@ -56,6 +56,9 @@ object MessageStore {
     internal const val SCHEMA_KEY = "archive_schema"
     private const val SCHEMA_RECORDS = "records_v1"
 
+    /** Whether the record files are the archive. True for good once the old blob has been split up. */
+    fun isInRecords(): Boolean = SecureStore.getString(SCHEMA_KEY) == SCHEMA_RECORDS
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
