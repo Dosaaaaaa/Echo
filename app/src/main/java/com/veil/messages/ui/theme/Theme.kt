@@ -49,62 +49,66 @@ internal data class EchoColors(
     val danger: Color,
     /** What has been sent, lit from above: the top of the fill and the bottom. */
     val sent: List<Color>,
-    /** The three lights behind the page, at their brightest. */
+    /** The water behind the page: its light at the brightest, its depths, and what lies between. */
     val glow: List<Color>,
     /** A pane of glass, top to bottom: its fill, and the thin edge that catches the light. */
     val sheen: List<Color>,
     val edge: List<Color>,
+    /** The softer light just inside [edge], which gives a pane its thickness. */
+    val rim: List<Color>,
     /** What a bar lays over what it blurs: the page as lit, not [base], or it is a black slab. */
     val bar: Color,
     /** How much of [bar]. */
     val barTint: Float
 )
 
-/** Dark chrome: black steel with silver lying on it. */
-internal val DarkChrome = EchoColors(
-    base = Color(0xFF090A0C),
-    field = Color(0xFF101215),
-    card = Color(0xFF1A1C20),
-    raised = Color(0xFF26292E),
-    divider = Color(0xFF34383E),
-    outline = Color(0xFFA9AFB8),
-    text = Color(0xFFF7F8FA),
-    muted = Color(0xFFCBCFD6),
-    action = Color(0xFFE4E8EE),
-    onAction = Color(0xFF0D0F12),
-    positive = Color(0xFF9BE8C0),
-    danger = Color(0xFFFFC2CB),
-    sent = listOf(Color(0xFFFFFFFF), Color(0xFFAEB5BF), Color(0xFFE9ECF0), Color(0xFFC3C9D1)),
-    glow = listOf(Color(0xFF353940), Color(0xFF24272C), Color(0xFF30343A)),
-    sheen = listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.02f), Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.02f)),
-    edge = listOf(Color.White.copy(alpha = 0.85f), Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.55f)),
-    bar = Color(0xFF1E2125),
+/** Night water: clear white glass over a dark, slowly moving pool. */
+internal val NightWater = EchoColors(
+    base = Color(0xFF0D1013),
+    field = Color(0xFF14181C),
+    card = Color(0xFF20252B),
+    raised = Color(0xFF2C3239),
+    divider = Color(0xFF3B424A),
+    outline = Color(0xFFB4BBC5),
+    text = Color(0xFFFCFDFE),
+    muted = Color(0xFFD8DDE4),
+    action = Color(0xFFF1F5FA),
+    onAction = Color(0xFF0D1013),
+    positive = Color(0xFFA9F0CB),
+    danger = Color(0xFFFFD0D7),
+    sent = listOf(Color(0xFFFFFFFF), Color(0xFFD3DBE4), Color(0xFFF7F9FB), Color(0xFFDFE5EC)),
+    glow = listOf(Color(0xFF2F373F), Color(0xFF13171B), Color(0xFF20262C)),
+    sheen = listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.07f)),
+    edge = listOf(Color.White.copy(alpha = 0.95f), Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.70f)),
+    rim = listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.03f), Color.White.copy(alpha = 0.02f), Color.White.copy(alpha = 0.12f)),
+    bar = Color(0xFF23282E),
     barTint = 0.76f
 )
 
-/** Polished aluminium in daylight. What has been sent is gunmetal, since silver on silver is lost. */
-internal val Aluminium = EchoColors(
-    base = Color(0xFFDFE2E7),
-    field = Color(0xFFF7F8FA),
-    card = Color(0xFFF1F3F5),
-    raised = Color(0xFFD9DDE2),
-    divider = Color(0xFFC3C8CF),
-    outline = Color(0xFF5E646D),
-    text = Color(0xFF101215),
-    muted = Color(0xFF3F444C),
-    action = Color(0xFF2B323C),
+/** The same water by day, nearly white. What has been sent is slate, since white on white is lost. */
+internal val DayWater = EchoColors(
+    base = Color(0xFFEFF3F7),
+    field = Color(0xFFFFFFFF),
+    card = Color(0xFFFAFBFD),
+    raised = Color(0xFFE5EAF0),
+    divider = Color(0xFFD0D7DF),
+    outline = Color(0xFF656E7A),
+    text = Color(0xFF0F1317),
+    muted = Color(0xFF424A54),
+    action = Color(0xFF2C3744),
     onAction = Color(0xFFFFFFFF),
-    positive = Color(0xFF0C4E33),
-    danger = Color(0xFF8A152B),
-    sent = listOf(Color(0xFF5F6874), Color(0xFF2B313A), Color(0xFF4A525D), Color(0xFF353C46)),
-    glow = listOf(Color(0xFFF9FAFB), Color(0xFFC6CBD2), Color(0xFFF1F3F5)),
-    sheen = listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.35f), Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0.40f)),
-    edge = listOf(Color.White, Color(0xFF8D949E), Color(0xFFB4BAC2), Color.White),
-    bar = Color(0xFFE6E9ED),
+    positive = Color(0xFF0C5236),
+    danger = Color(0xFF93182F),
+    sent = listOf(Color(0xFF6A7785), Color(0xFF3F4B59), Color(0xFF586573), Color(0xFF465260)),
+    glow = listOf(Color(0xFFFFFFFF), Color(0xFFD5DEE7), Color(0xFFEDF2F7)),
+    sheen = listOf(Color.White.copy(alpha = 0.72f), Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.56f), Color.White.copy(alpha = 0.40f)),
+    edge = listOf(Color.White, Color(0xFFBAC5D0), Color(0xFFD6DEE6), Color.White),
+    rim = listOf(Color.White.copy(alpha = 0.90f), Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.80f)),
+    bar = Color(0xFFF1F5F9),
     barTint = 0.80f
 )
 
-private val LocalEchoColors = staticCompositionLocalOf { DarkChrome }
+private val LocalEchoColors = staticCompositionLocalOf { NightWater }
 
 /** Anything that can be tapped, and the fill of what has been sent. */
 val Accent: Color
@@ -157,6 +161,9 @@ fun surfaceBrush(colors: List<Color>): Brush = Brush.linearGradient(colors)
 fun avatarFill(key: String): Brush =
     surfaceBrush(AvatarSilver.map { lerp(it, avatarColor(key), 0.20f) })
 
+val GlassRim: List<Color>
+    @Composable @ReadOnlyComposable get() = LocalEchoColors.current.rim
+
 val BarFill: Color
     @Composable @ReadOnlyComposable get() = LocalEchoColors.current.bar
 
@@ -192,7 +199,7 @@ fun avatarColor(key: String): Color =
  * out falls back to Material's own purple-grey, which beside the silver looks like a mistake.
  */
 private fun EchoColors.toMaterial(dark: Boolean): ColorScheme {
-    val other = if (dark) Aluminium else DarkChrome
+    val other = if (dark) DayWater else NightWater
     val start = if (dark) darkColorScheme() else lightColorScheme()
     return start.copy(
         primary = action, onPrimary = onAction,
@@ -245,7 +252,7 @@ fun VeilTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val colors = if (darkTheme) DarkChrome else Aluminium
+    val colors = if (darkTheme) NightWater else DayWater
     val scheme = remember(darkTheme) { colors.toMaterial(darkTheme) }
     CompositionLocalProvider(LocalEchoColors provides colors) {
         MaterialTheme(colorScheme = scheme, typography = VeilTypography, content = content)

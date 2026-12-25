@@ -509,7 +509,7 @@ private fun SwipeActions(
 /** One of the switches under the search field. */
 @Composable
 private fun InboxChip(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) = FilterChip(
-    selected = selected, enabled = enabled, onClick = onClick, label = { Text(label) },
+    selected = selected, enabled = enabled, onClick = onClick, label = { Text(label) }, shape = CircleShape,
     leadingIcon = if (selected) ({ Icon(Icons.Filled.Check, null, Modifier.size(18.dp)) }) else null,
     // Material's own chosen chip is a shade off the page, fainter here than the ones not chosen.
     colors = FilterChipDefaults.filterChipColors(
@@ -527,7 +527,7 @@ internal fun ConversationEntry(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier.padding(horizontal = 12.dp, vertical = 4.dp).glass(RoundedCornerShape(20.dp))) {
+    Box(modifier.padding(horizontal = 12.dp, vertical = 4.dp).glass(RoundedCornerShape(26.dp))) {
         ConversationRow(
             convo = convo,
             isPinned = isPinned,

@@ -43,6 +43,7 @@ import com.veil.messages.ui.theme.BarFill
 import com.veil.messages.ui.theme.BarTint
 import com.veil.messages.ui.theme.FieldOutline
 import com.veil.messages.ui.theme.GlassEdge
+import com.veil.messages.ui.theme.GlassRim
 import com.veil.messages.ui.theme.GlassSheen
 import com.veil.messages.ui.theme.GlowColors
 import com.veil.messages.ui.theme.surfaceBrush
@@ -92,18 +93,23 @@ fun GlassScaffold(
     }
 }
 
-/** Three soft lights drifting behind the page, and two reflections sliding across it. */
+/** What moves behind the page: [Water], or before Android 13 soft lights and two reflections. */
 @Composable
 fun Glow() {
     if (!GLASS) return
     val base = MaterialTheme.colorScheme.background
     val colors = GlowColors
     val phase = glowPhase()
+    val water = remember { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Water() else null }
     Canvas(Modifier.fillMaxSize()) {
         drawRect(base)
         // Read here and nowhere else, so a step of the drift redraws this and recomposes nothing.
         val p = phase.floatValue
         val (a, b, c) = colors
+        if (water != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            with(water) { draw(p, deep = b, mid = c, bright = a) }
+            return@Canvas
+        }
         light(a, 0.15f + 0.12f * sin(p), 0.10f + 0.06f * cos(p), 0.95f)
         light(b, 0.95f + 0.10f * cos(p), 0.48f + 0.08f * sin(p), 0.85f)
         light(c, 0.20f + 0.14f * cos(p + 2f), 0.95f + 0.05f * sin(p + 2f), 0.90f)
@@ -131,10 +137,10 @@ private fun DrawScope.reflection(color: Color, at: Float, half: Float) {
 }
 
 private const val DRIFT_MS = 40_000L
-private const val STEP_MS = 80L
+private const val STEP_MS = 50L
 
 /**
- * Where the drift has got to. It moves a fraction of a pixel at a time, so twelve steps a second
+ * Where the drift has got to. It moves a fraction of a pixel at a time, so twenty steps a second
  * look the same as sixty and leave the battery alone, and it stops whenever Echo is not in front.
  * Taken off the clock rather than counted, so two screens crossfading agree on it.
  *
@@ -172,10 +178,10 @@ fun Modifier.glass(shape: Shape, solid: Color = MaterialTheme.colorScheme.surfac
     if (!GLASS) clip(shape).background(solid)
     else clip(shape).background(surfaceBrush(GlassSheen)).glassEdge(shape)
 
-/** The rim that catches the light. */
+/** The rim that catches the light, and inside it the paler band that makes the glass look thick. */
 @Composable
 private fun Modifier.glassEdge(shape: Shape): Modifier =
-    border(1.25.dp, surfaceBrush(GlassEdge), shape)
+    border(4.dp, surfaceBrush(GlassRim), shape).border(1.dp, surfaceBrush(GlassEdge), shape)
 
 /** A pane that floats over things that scroll, and so has to blur them: the tab bar, a chip. */
 @Composable

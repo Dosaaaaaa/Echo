@@ -13,7 +13,7 @@ import org.junit.Test
  */
 class PaletteTest {
 
-    private val themes = mapOf("dark" to DarkChrome, "light" to Aluminium)
+    private val themes = mapOf("dark" to NightWater, "light" to DayWater)
 
     private fun ratio(front: Color, back: Color): Float {
         val a = front.compositeOver(back).luminance() + 0.05f

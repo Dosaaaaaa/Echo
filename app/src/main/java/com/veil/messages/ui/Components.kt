@@ -158,7 +158,7 @@ fun SearchField(
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
-            .fieldEdge(RoundedCornerShape(14.dp)),
+            .fieldEdge(CircleShape),
         placeholder = { Text(placeholder, color = SecondaryText, fontSize = 15.sp) },
         singleLine = true,
         textStyle = LocalTextStyle.current.copy(fontSize = 15.sp),
@@ -219,7 +219,7 @@ fun SettingsGroup(
                 modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
             )
         }
-        Box(Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp))) {
+        Box(Modifier.fillMaxWidth().glass(RoundedCornerShape(26.dp))) {
             Column(Modifier.padding(vertical = 4.dp)) { content() }
         }
     }
