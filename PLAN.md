@@ -1549,8 +1549,20 @@ permissions" — it is *find the system component that already holds it.*
   faults stood in the way of the first and went with it. With auto-lock set to wait, a chat left
   open marked texts as read that nobody had seen. And an `sms:` link that had started Echo came back
   whenever Android restarted it, on top of the chat a notification had opened. Proved on an
-  Android 15 emulator with invented data, in the debug build. Still open:
-  - Not seen on the phone (Android 16) or in a minified build. Look at the default-SMS row first.
+  Android 15 emulator and then on the phone (Android 16), with invented data, in the debug build.
+  The debug install cannot show the default-SMS row, so that one was settled by running the phone's
+  own check on the real Echo: it fails there for RECEIVE_WAP_PUSH, so 1.20 has the fault. Still open:
+  - Not seen in a minified build. The import was not tried on the phone, where it would have copied
+    real texts into the debug install.
+  - A link can leave Echo stacking copies of itself, as it could before. `MainActivity` declares no
+    launch mode, so once a `sms:` link is what started it, every tap on the icon opens another Echo on
+    its inbox, and Back goes through the old ones. The same link tapped again shows the inbox instead
+    of New Message. That was already so while Echo was running; once Android had closed it, 1.20 did
+    open New Message, and ignoring repeated intents in `onCreate` is what ended that. `singleTop`
+    looks like the answer to all of it. The tap on "3 new messages" counts on the open Echo being
+    closed, so it would then have to ask for the inbox itself.
+  - The keyboard covers *Add a quick reply* in Settings, which makes no room for it, so what is typed
+    there cannot be seen. A half-typed one is also lost on leaving Settings.
   - Messages an earlier import doubled stay doubled. Two that say the same thing can be two texts,
     so nothing removes them.
   - A text resent long after it failed keeps its first time here, so an import can still double it.
