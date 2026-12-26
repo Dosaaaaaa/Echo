@@ -247,6 +247,9 @@ feature was turned on. Things to keep true when touching it:
 - An archive that is suddenly empty never replaces a backup that was not.
 - `Backup.decode` reads both kinds of file. A new store that belongs in a backup goes in
   `Backup.settingsOnly`, and is then in both.
+- **The first import waits for the answer to *Used Echo before?*.** The phone's own copies of a text
+  have another time and no star, and imported first they are what a restore finds in its place.
+  `Restore` copes with either order, and `RestoreAfterReinstallTest` holds the two to the same end.
 - It runs from `JobScheduler`. WorkManager would merge `WAKE_LOCK` and `ACCESS_NETWORK_STATE` in.
 
 ### Migrations rewrite a real archive — verify before you delete

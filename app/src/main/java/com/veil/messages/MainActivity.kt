@@ -53,6 +53,7 @@ import com.veil.messages.data.Channel
 import com.veil.messages.data.Drafts
 import com.veil.messages.data.Folders
 import com.veil.messages.data.MessageStore
+import com.veil.messages.data.MsgStatus
 import com.veil.messages.data.Muted
 import com.veil.messages.data.PhoneNumbers
 import com.veil.messages.data.Pins
@@ -497,6 +498,9 @@ private fun AppRoot(
     var restoreBusy by remember { mutableStateOf(false) }
     // Kept until the restore is confirmed, so an automatic backup can carry on under it.
     var restorePassphrase by remember { mutableStateOf<String?>(null) }
+    // Confirmed, and being written. With the two above: from the file being opened to the last of it.
+    var restoring by remember { mutableStateOf(false) }
+    val restoreUnderWay = restoring || restoreBytes != null || restorePayload != null
 
     // "Used Echo before?", and then the offer to back up. Up here so that locking keeps them.
     var welcoming by remember { mutableStateOf(false) }
@@ -676,9 +680,25 @@ private fun AppRoot(
         return
     }
 
-    // One-time import of the phone's existing SMS history after access is granted. Skipped in
-    // debug builds, which are meant to hold seeded threads and nothing real — see DebugTools.
+    // An empty Echo may be one that was uninstalled, so it asks, and goes on asking until it has an
+    // answer: starting fresh, or a restore that was seen through. One given up half-way is not an
+    // answer, and neither is Android closing Echo behind the file picker.
     LaunchedEffect(Unit) {
+        if (SecureStore.getString(WELCOMED_FLAG) == null && !welcoming) {
+            if (MessageStore.conversations.value.isEmpty()) welcoming = true
+            else SecureStore.putString(WELCOMED_FLAG, "1")
+        }
+    }
+
+    // One-time import of the phone's existing SMS history after access is granted, and after the
+    // question above is answered. It used to start while that was still on the screen, so a backup
+    // went in on top of the phone's own copies of the same texts, which have no stars, are in no
+    // archive and are dated a little differently. This way round, they only fill in what is missing.
+    //
+    // Skipped in debug builds, which are meant to hold seeded threads and nothing real — see
+    // DebugTools.
+    LaunchedEffect(welcoming, restoreUnderWay) {
+        if (SecureStore.getString(WELCOMED_FLAG) == null || restoreUnderWay) return@LaunchedEffect
         if (DebugTools.IMPORTS_PHONE_SMS && SecureStore.getString(IMPORTED_FLAG) == null) {
             // Marked done only once it is: an import that failed is tried again next time.
             if (SmsImporter.importExisting(activity) != null) SecureStore.putString(IMPORTED_FLAG, "1")
@@ -686,17 +706,9 @@ private fun AppRoot(
         if (SecureStore.getString(IMPORTED_FLAG) != null) SmsImporter.handBack(activity)
     }
 
-    // An empty Echo may be one that was uninstalled, so it asks once. Keyed off the messages as they
-    // are before the import above has had time to add any.
-    LaunchedEffect(Unit) {
-        if (SecureStore.getString(WELCOMED_FLAG) == null && !welcoming) {
-            if (MessageStore.conversations.value.isEmpty()) welcoming = true
-            else SecureStore.putString(WELCOMED_FLAG, "1")
-        }
-    }
-    LaunchedEffect(welcoming, conversations.isEmpty(), restoreBytes == null && restorePayload == null) {
+    LaunchedEffect(welcoming, conversations.isEmpty(), restoreUnderWay) {
         if (!welcoming && SecureStore.getString(WELCOMED_FLAG) != null && conversations.isNotEmpty() &&
-            restoreBytes == null && restorePayload == null && BackupFolder.SUPPORTED &&
+            !restoreUnderWay && BackupFolder.SUPPORTED &&
             !AutoBackup.state.value.on && SecureStore.getString(AUTO_BACKUP_OFFERED_FLAG) == null
         ) offeringBackup = true
     }
@@ -792,11 +804,16 @@ private fun AppRoot(
                 // Open means on the screen. With auto-lock set to wait, this goes on running after
                 // Echo has been left, and an answer from the person last written to was marked read
                 // and its notification taken down before anybody had seen it.
-                LaunchedEffect(s.id, convo?.unreadCount) {
+                //
+                // A notice that a text to them was not sent goes as well, or it would still be there
+                // saying so after the text had been sent again from here.
+                val failed = convo?.messages?.count { it.status == MsgStatus.FAILED }
+                LaunchedEffect(s.id, convo?.unreadCount, failed) {
                     val address = convo?.title ?: return@LaunchedEffect
                     activity.lifecycle.withResumed {
                         if (convo.hasUnread) MessageStore.markRead(s.id)
                         Notifications.clearThread(activity, address)
+                        Notifications.clearNotSent(activity, address)
                     }
                 }
                 val retention by Retention.policy.collectAsState()
@@ -994,9 +1011,17 @@ private fun AppRoot(
                 // Said here rather than after, or the offer to back up would slip in between.
                 if (carryOn) SecureStore.putString(AUTO_BACKUP_OFFERED_FLAG, "1")
                 endRestore()
+                welcoming = false
+                restoring = true
                 scope.launch {
                     // Writes every store — off the main thread, like the export.
-                    val result = withContext(Dispatchers.IO) { Restore.apply(pendingPayload) }
+                    val result = withContext(Dispatchers.IO) {
+                        Restore.apply(pendingPayload).also {
+                            // Locked part-way, it kept no messages, and Echo has to ask again.
+                            if (MessageStore.isOpen) SecureStore.putString(WELCOMED_FLAG, "1")
+                        }
+                    }
+                    restoring = false
                     Toast.makeText(activity, result.summary, Toast.LENGTH_LONG).show()
                     if (carryOn) turnOnAutoBackup(passphrase!!, pendingPayload.automaticEvery)
                 }
@@ -1021,10 +1046,9 @@ private fun AppRoot(
                 }
             }
         )
+        // Stays up behind the file picker, for whoever comes back without a file.
         welcoming -> WelcomeBackDialog(
             onRestore = {
-                welcoming = false
-                SecureStore.putString(WELCOMED_FLAG, "1")
                 LockState.beginTrustedExcursion()
                 restoreLauncher.launch(arrayOf("*/*"))
             },

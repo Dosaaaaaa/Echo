@@ -24,8 +24,9 @@ import com.veil.messages.util.Notifications
 object SmsSender {
 
     /**
-     * Sends [body] to [address], recording the outgoing message immediately. [tellIfFailed] is for
-     * a text that goes while nobody is looking at the bubble that would say it didn't.
+     * Sends [body] to [address], recording the outgoing message immediately, and returns its id.
+     * [tellIfFailed] is for a text that goes while nobody is looking at the bubble that would say
+     * it didn't.
      */
     fun send(
         context: Context,
@@ -33,12 +34,13 @@ object SmsSender {
         body: String,
         subscriptionId: Int = NO_SUBSCRIPTION,
         tellIfFailed: Boolean = false
-    ) {
+    ): String {
         val appCtx = context.applicationContext
         val msgId = MessageStore.addOutgoing(
             Channel.SMS, address, body, MsgStatus.SENDING, subscriptionId
         )
         dispatch(appCtx, address, body, msgId, subscriptionId, tellIfFailed)
+        return msgId
     }
 
     /**
@@ -89,7 +91,7 @@ object SmsSender {
             sms.sendMultipartTextMessage(address, null, parts, sentIntents, deliveryIntents)
         }.onFailure {
             MessageStore.advanceStatus(msgId, MsgStatus.FAILED)
-            if (tell != null) Notifications.notifyNotSent(appCtx, tell)
+            if (tell != null) Notifications.notifyNotSent(appCtx, tell, msgId)
         }
     }
 

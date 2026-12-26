@@ -121,6 +121,16 @@ class NotificationsTest {
         assertEquals(Notifications.mmsId("+919900012345"), Notifications.mmsId("9900012345"))
     }
 
+    @Test
+    fun `a notice that a text was not sent stands beside the conversation`() {
+        // Under the conversation's own id, the next text from that person would take its place, and
+        // whoever sent the reply would never hear that it had failed.
+        val anaya = "+919900012345"
+        assertNotEquals(Notifications.unsentId(anaya), Notifications.threadId(anaya))
+        assertNotEquals(Notifications.unsentId(anaya), Notifications.mmsId(anaya))
+        assertEquals(Notifications.unsentId("+919900012345"), Notifications.unsentId("9900012345"))
+    }
+
     // --- Which code the copy button offers ------------------------------------------------
 
     @Test

@@ -44,6 +44,15 @@
 
 - **You can see a new quick reply as you type it.** The keyboard used to cover the box in Settings.
 
+- **A restored backup brings everything back.** After reinstalling Echo, texts your phone had also
+  kept could lose their star or appear twice, and archived chats went back to your inbox. Chats that
+  were archived in the backup are archived again now, unless someone has written in them since. It
+  works later on too, from Settings. Restoring the same backup again mends an earlier restore, except
+  for texts that are already there twice.
+
+- **A reply that wasn't sent says so.** When a reply from a notification couldn't go, the notification
+  still looked as if it had. Now Echo tells you, and a tap opens the chat, where you can send it again.
+
 ## v1.20-echo — 25 December 2026
 
 ### Added

@@ -15,7 +15,7 @@ import com.veil.messages.util.Notifications
 /**
  * Handles replies sent straight from a message notification — either text typed into the
  * inline reply field or a tapped canned-reply button. Sends the SMS via [SmsSender] and
- * swaps the notification for a short "sent" confirmation. Never touches the network.
+ * swaps the notification for a short confirmation. Never touches the network.
  */
 class NotificationReplyReceiver : BroadcastReceiver() {
 
@@ -45,12 +45,14 @@ class NotificationReplyReceiver : BroadcastReceiver() {
         val carried = intent.getIntExtra(Notifications.EXTRA_SUBSCRIPTION_ID, NO_SUBSCRIPTION)
         val subscriptionId = if (carried != NO_SUBSCRIPTION) carried
         else MessageStore.replySubscriptionIdFor(Channel.SMS, address)
-        SmsSender.send(context, address, text, subscriptionId)
+        // Nobody has the chat open, so a reply that fails has to say so itself. It used to fail in
+        // silence, with "You: …" left standing in the shade as if it had gone.
+        val sent = SmsSender.send(context, address, text, subscriptionId, tellIfFailed = true)
 
         // Answering a text means you've seen it — don't leave the thread badged as unread.
         MessageStore.markReadForAddress(Channel.SMS, address)
 
         val sender = Contacts.nameFor(context, address)
-        Notifications.showReplied(context, address, notifId, sender, text)
+        Notifications.showReplied(context, address, notifId, sender, text, messageId = sent)
     }
 }

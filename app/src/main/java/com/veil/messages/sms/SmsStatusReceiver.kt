@@ -54,7 +54,8 @@ class SmsStatusReceiver : BroadcastReceiver() {
         MessageStore.load()
         MessageStore.advanceStatus(messageId, reported)
         if (reported == MsgStatus.FAILED) {
-            intent.getStringExtra(EXTRA_TELL_IF_FAILED)?.let { Notifications.notifyNotSent(context, it) }
+            intent.getStringExtra(EXTRA_TELL_IF_FAILED)
+                ?.let { Notifications.notifyNotSent(context, it, messageId) }
         }
     }
 

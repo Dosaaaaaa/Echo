@@ -504,7 +504,7 @@ object MessageStore {
     /**
      * Bulk-imports many messages in a single pass, writing only the threads it changed.
      * Duplicates (same body + timestamp + direction in a thread) are skipped, so it's
-     * safe to run repeatedly. Returns how many new messages were added.
+     * safe to run repeatedly. Returns how many messages were new, or got a star back.
      */
     fun importBatch(items: List<ImportItem>): Int {
         synchronized(lock) {
@@ -522,29 +522,66 @@ object MessageStore {
     /**
      * As [importBatch], for the texts in the phone's own store. Returns how many of them were new
      * here, going by [newToEcho] and not by the exact time.
+     *
+     * One that is later than its whole thread takes the thread back out of the archive, as it would
+     * have by arriving here. Echo may have been gone for a while: uninstalled, then restored with a
+     * chat put away again that somebody has written in since, and nobody would look for it there.
      */
-    fun importFromPhone(texts: List<ImportItem>): Int =
-        synchronized(lock) { importBatch(newToEcho(_conversations.value, texts)) }
+    fun importFromPhone(texts: List<ImportItem>): Int = synchronized(lock) {
+        val before = _conversations.value
+        val new = newToEcho(before, texts)
+        val added = importBatch(new)
+        if (added > 0) laterThanHere(before, new).forEach {
+            val thread = conversationId(it.channel, it.address)
+            if (it.incoming) Archived.onIncoming(thread, it.address) else Archived.unarchive(thread)
+        }
+        added
+    }
 
-    /** How far apart the phone and Echo may have dated one text. See [newToEcho]. */
+    /** Those of [texts] that come after everything already in their thread. */
+    internal fun laterThanHere(current: List<Conversation>, texts: List<ImportItem>): List<ImportItem> {
+        val ends = current.associate { it.id to it.lastTimestamp }
+        return texts.filter { text ->
+            val end = ends[conversationId(text.channel, text.address)]
+            end != null && text.timestamp > end
+        }
+    }
+
+    /** The [texts] from the phone's store that Echo does not have yet. */
+    internal fun newToEcho(current: List<Conversation>, texts: List<ImportItem>): List<ImportItem> {
+        val here = alreadyHere(current, texts)
+        return texts.filterIndexed { i, _ -> i !in here }
+    }
+
+    /**
+     * The [texts] of a backup, each under the time this phone has for it, if it has it.
+     *
+     * Echo wrote the backup, so the exact time should do, and it does unless the phone's own texts
+     * were imported first. Then the copies here are the phone's, under the phone's times, and
+     * every text the two had both kept used to come back a second time beside its copy.
+     */
+    internal fun datedAsHere(current: List<Conversation>, texts: List<ImportItem>): List<ImportItem> {
+        val here = alreadyHere(current, texts)
+        return texts.mapIndexed { i, text -> here[i]?.let { text.copy(timestamp = it.timestamp) } ?: text }
+    }
+
+    /** How far apart the phone and Echo may have dated one text. See [alreadyHere]. */
     private const val SAME_TEXT_MS = 5 * 60_000L
 
     /**
-     * The [texts] from the phone's store that Echo does not have yet.
+     * Which of [texts] Echo already has: the place of each in the list, and the message that is it.
      *
-     * The two keep different times for one text, so "same body, same time" took the phone's copy
-     * for another message and put it in the thread a second time. A text sent from here while some
-     * other app is the default is written into the phone's store by the phone itself, when the
-     * network accepts it, a few seconds after Echo kept it. A received one is dated there by its
-     * arrival, and here by [ImportItem.sentAt].
+     * Echo and the phone's own store keep different times for one text, so going by "same body,
+     * same time" took its copy for another message and put it in the thread a second time. A text
+     * sent from here while some other app is the default is written into the phone's store by the
+     * phone itself, when the network accepts it, a few seconds after Echo kept it. A received one
+     * is dated there by its arrival, and here by [ImportItem.sentAt].
      *
-     * So either of the phone's times will do for an exact match, and what is left is paired with
+     * So either of a text's times will do for an exact match, and what is left is paired with
      * the nearest message that says the same thing in the same direction. A message answers for one
      * text only, or somebody who wrote "ok" twice would be left with one.
-     *
-     * Not for restoring a backup. Echo wrote that itself, and its times are the same times.
      */
-    internal fun newToEcho(current: List<Conversation>, texts: List<ImportItem>): List<ImportItem> {
+    private fun alreadyHere(current: List<Conversation>, texts: List<ImportItem>): Map<Int, Message> {
         val here = HashMap<Triple<String, Boolean, String>, MutableList<Message>>()
         current.forEach { thread ->
             thread.messages.forEach {
@@ -552,29 +589,29 @@ object MessageStore {
             }
         }
 
-        class Match(val text: Int, val message: String, val apart: Long)
+        class Match(val text: Int, val message: Message, val apart: Long)
         val matches = texts.flatMapIndexed { i, text ->
             val times = listOfNotNull(text.timestamp, text.sentAt.takeIf { it > 0 })
             here[Triple(conversationId(text.channel, text.address), text.incoming, text.body)].orEmpty()
-                .map { message -> Match(i, message.id, times.minOf { abs(it - message.timestamp) }) }
+                .map { message -> Match(i, message, times.minOf { abs(it - message.timestamp) }) }
                 .filter { it.apart <= SAME_TEXT_MS }
         }.sortedBy { it.apart }
 
-        val known = HashSet<Int>()
+        val known = HashMap<Int, Message>()
         val answered = HashSet<String>()
         matches.forEach {
-            if (it.apart == 0L || (it.text !in known && it.message !in answered)) {
-                known += it.text
-                answered += it.message
+            if (it.apart == 0L || (it.text !in known && it.message.id !in answered)) {
+                known.putIfAbsent(it.text, it.message)
+                answered += it.message.id
             }
         }
-        return texts.filterIndexed { i, _ -> i !in known }
+        return known
     }
 
     /**
-     * The outcome of [mergeImports]: the combined threads, how many messages were new, and
-     * which threads that landed in — the last so an import writes those and leaves the rest
-     * of the archive on disk untouched.
+     * The outcome of [mergeImports]: the combined threads, how many messages were new or got a
+     * star back, and which threads that landed in — the last so an import writes those and
+     * leaves the rest of the archive on disk untouched.
      */
     internal data class MergeResult(
         val conversations: List<Conversation>,
@@ -591,11 +628,14 @@ object MessageStore {
      * Never destructive: existing threads and messages are carried over untouched, and an
      * incoming item is dropped when the same body, timestamp and direction is already
      * present in its thread. Running the same import twice therefore changes nothing.
+     *
+     * A dropped item leaves its star behind. It is the same message, and somebody marked it to be
+     * found again: dropping the star with it lost every one that was on a text the phone had too.
      */
     internal fun mergeImports(current: List<Conversation>, items: List<ImportItem>): MergeResult {
         val map = LinkedHashMap<String, Conversation>()
         current.forEach { map[it.id] = it.copy(messages = it.messages.toMutableList()) }
-        val seen = HashMap<String, HashSet<String>>()
+        val seen = HashMap<String, HashMap<String, Int>>()
         val touched = LinkedHashSet<String>()
         var added = 0
         for (item in items) {
@@ -609,12 +649,17 @@ object MessageStore {
                     existing.copy(title = item.address).also { map[id] = it; touched.add(id) }
                 else -> existing
             }
-            val fingerprints = seen.getOrPut(id) {
-                HashSet<String>(convo.messages.size * 2).also { set ->
-                    convo.messages.forEach { set.add(fingerprint(it.body, it.timestamp, it.incoming)) }
+            val places = seen.getOrPut(id) {
+                HashMap<String, Int>(convo.messages.size * 2).also { found ->
+                    convo.messages.forEachIndexed { i, m ->
+                        found.putIfAbsent(fingerprint(m.body, m.timestamp, m.incoming), i)
+                    }
                 }
             }
-            if (fingerprints.add(fingerprint(item.body, item.timestamp, item.incoming))) {
+            val here = places.putIfAbsent(
+                fingerprint(item.body, item.timestamp, item.incoming), convo.messages.size
+            )
+            if (here == null) {
                 convo.messages.add(
                     Message(
                         id = UUID.randomUUID().toString(),
@@ -631,6 +676,10 @@ object MessageStore {
                         starred = item.starred
                     )
                 )
+                touched.add(id)
+                added++
+            } else if (item.starred && !convo.messages[here].starred) {
+                convo.messages[here] = convo.messages[here].copy(starred = true)
                 touched.add(id)
                 added++
             }

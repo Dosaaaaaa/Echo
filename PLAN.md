@@ -1319,11 +1319,11 @@ Ledger §I and §II.
       archive with no undo.
       → `data/KeySet.kt`. Two sets of keys in the preferences, not the archive, so they hold
       while Echo is locked. A new text brings an archived thread back unless its sender is muted;
-      writing to someone always does. Both travel in backups, but a restore only archives threads
-      the phone did not have. A muted sender's picture message is still announced, silently,
-      because nothing keeps it until S14.
-      → Seen on an emulator with the minified build on 24 December 2026, locked and unlocked. Not
-      seen on the phone. The backup half is covered by unit tests only.
+      writing to someone always does. Both travel in backups, and a restore puts a thread away again
+      unless something since would have taken it out. A muted sender's picture message is still
+      announced, silently, because nothing keeps it until S14.
+      → Seen on an emulator with the minified build on 24 December 2026, locked and unlocked, and
+      the backup half on 26 December. Not seen on the phone.
       → Found on the way: a text to a locked Echo could lose its notification. With only the
       summary standing, the shade was counted before it held the new one, the count of nothing
       cancelled the summary, and that took the notification with it. Since S07. See
@@ -1563,12 +1563,18 @@ permissions" — it is *find the system component that already holds it.*
   All of it was then seen in the minified release build, on an Android 15 emulator. Installed over the
   very 1.20 the phone runs, it opened with the old passcode, rewrote none of the 45 stored files and
   showed the same chats, contacts, star, draft and settings. An import there added nothing Echo
-  already had. Still open:
+  already had.
+
+  It also showed two older faults, both in 1.20, and those were fixed the same day. What a restore
+  lost after a reinstall is told below, under the automatic backup. The other was a reply from a
+  notification that could not be sent, which went on saying *You: …* as if it had gone. It is taken
+  down now and `Notifications.notifyNotSent` says so instead, in a title that starts with *Not
+  sent*, since the end of the old one was cut off after a phone number. Still open:
+  - A reply typed in the shade within seconds of the text popping up keeps its *You: …* there, with
+    the notice under it, until the shade is closed. Android holds on to what has just popped up
+    (`HeadsUpCoordinator`), whatever the app takes down.
   - An import brings back a chat deleted in Echo, if the phone still has it. *Put back* afterwards
     doubles nothing.
-  - A reply from a notification that could not be sent is not announced. The notification goes on
-    saying *You: …* as if it had gone, and only the chat says *Not delivered*. Scheduled texts ask to
-    be told about (`tellIfFailed`), and `NotificationReplyReceiver` does not. 1.20 is the same.
   - One way to a second Echo is left. If a link started it and it was left with a file picker open, a
     tap on the icon opens another on top of the picker, and Back goes through both. Nothing is lost.
     `singleTask` would end it by closing the picker, for everyone who leaves one open.
@@ -1584,14 +1590,20 @@ permissions" — it is *find the system component that already holds it.*
 - **Automatic backup was built out of turn**, asked for on 25 December 2026. `data/AutoBackup.kt`,
   `data/SealedBackup.kt`, `util/BackupFolder.kt`, `util/BackupJob.kt`; no permission added, and
   `RECEIVE_BOOT_COMPLETED`, already in the ledger, is what lets the job outlive a restart. Proved on
-  an emulator by uninstalling: 8 452 messages came back identical. Still open:
-  - A restore on a fresh install does not bring everything back when the phone holds the same texts.
-    Seen on 26 December 2026, in 1.20 and since. Echo imports the phone's own texts while it is still
-    asking *Used Echo before?*, so by the time the backup goes in those threads are already here. They
-    are not archived again, since only threads new to the phone are. A star is lost, because a message
-    that is already here is skipped whole. And a text both apps kept, while another was the default,
-    is there twice, since the two dated it differently. Making that first import wait for the answer
-    looks like the cure for all three: it knows a text by either time (`MessageStore.newToEcho`).
+  an emulator by uninstalling: 8 452 messages came back identical.
+
+  Where the phone holds texts of its own, the restore lost things until 26 December 2026. Echo
+  imported them while it was still asking *Used Echo before?*, so the backup found its threads
+  already here. None was archived again, stars were lost, and what both apps had kept came in
+  twice. The first import waits for the answer now. A restore from Settings after *Start fresh*
+  ends the same way: a text is known by either app's time (`MessageStore.datedAsHere`), gets
+  its star back, and a thread goes away again unless something since would have taken it out
+  (`Restore.archivesToAdd`). Seen in the minified build on an Android 15 emulator, both ways round,
+  beside a 1.20 that lost all three. Still open:
+  - Restored after *Start fresh*, a text that took more than five minutes to arrive can still come in
+    twice, and as the last in an archived chat it keeps that chat in the inbox. The backup has it
+    under the network's time and the import under the phone's. Restored from the question, it is
+    known by both.
   - After a reinstall the old file is no longer Echo's to delete, so it stays beside the new one.
   - Look, auto-lock, retention and scheduled texts are not carried. A scheduled text restored
     beside the phone that still holds it would be sent twice, so that one needs a decision.
@@ -1778,15 +1790,16 @@ session above, or delete it.
   then fails, nothing says so. The usual answer is a "Message not sent" notification with a
   retry button, and S03's resend already gives that button something to call.
   _(found in the December 2026 audit)_
+  → **The shade half is done, 26 December 2026.** A reply from there that fails takes its "You: …"
+  down and says so, as a scheduled text does. The notice opens the chat, where a tap resends. A text
+  sent from the chat that fails after you have left it is still found only by opening it.
 
 - **The importer files your own unsent texts as received.** `SmsImporter` queries every message
   type and decides direction with `type != MESSAGE_TYPE_SENT`, so drafts, the outbox, and
   failed and queued messages — all of them things *you* wrote — arrive as texts from the other
   person. Failed ones should arrive as yours and *Not delivered*; drafts probably not at all.
-  Separately, `IMPORTED_FLAG` is set before `importExisting` runs rather than after it
-  succeeds, so a first import that is interrupted never retries by itself — Settings ▸ *Import
-  existing texts* is the only way back. The first touches stored data and wants a test in the
-  shape of `MessageStoreMergeTest`. _(found in the December 2026 audit)_
+  It touches stored data and wants a test in the shape of `MessageStoreMergeTest`.
+  _(found in the December 2026 audit)_
 
 - **Their texts are dated by the carrier's clock, yours by the phone's.** `SmsReceiver` stores
   the service centre's timestamp (`timestampMillis`) and `addOutgoing` stores

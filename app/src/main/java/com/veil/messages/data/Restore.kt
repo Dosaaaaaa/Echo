@@ -13,12 +13,12 @@ package com.veil.messages.data
  *
  * | Store | Rule |
  * | --- | --- |
- * | Messages | Added unless the same body, timestamp and direction is already in that thread. |
+ * | Messages | Added unless that text is already in the thread, whichever time the phone gave it. One that is here gets its star back. |
  * | Contacts | Added unless the number already matches a saved contact. |
  * | Pins | Set union. [Pins.toggle] would be wrong — a thread pinned in both places would come back *un*pinned. |
  * | Blocklist | Set union, like pins. A number unblocked here since the backup is blocked again. |
  * | Muted | Set union, likewise. |
- * | Archived | Only threads this phone did not have. One that is here may have come back to the inbox since. |
+ * | Archived | Set union, except a thread that has been written in since. That is what takes one back to the inbox, unless it is muted. |
  * | Quick replies | Union, order preserved, this phone's first. |
  * | Drafts | Only for threads with nothing half-typed. A draft on the phone is newer than one in a file. |
  *
@@ -30,6 +30,7 @@ object Restore {
 
     /** What a restore actually did, per store. */
     data class Result(
+        /** New here, or here without the star it had. Neither was skipped. */
         val messagesAdded: Int = 0,
         val messagesSkipped: Int = 0,
         val contactsAdded: Int = 0,
@@ -79,16 +80,19 @@ object Restore {
      * what the file contains and agreed to it.
      */
     fun apply(payload: BackupPayload): Result {
-        // Asked before the messages go in, while "did this phone have it" still has an answer.
-        val toArchive = archivesToAdd(MessageStore.conversations.value.map { it.id }, payload)
-        val items = toImportItems(payload.conversations)
+        val items = MessageStore.datedAsHere(
+            MessageStore.conversations.value, toImportItems(payload.conversations)
+        )
         val messagesAdded = MessageStore.importBatch(items)
 
         val contactsAdded = ContactStore.importMany(payload.contacts.map { it.name to it.number })
         val pinsAdded = Pins.merge(payload.pinned)
         val blockedAdded = Blocklist.merge(payload.blocked)
         val mutedAdded = Muted.merge(payload.muted)
-        val archivedAdded = Archived.merge(toArchive)
+        // Last of these, because a mute or a block has a say in it.
+        val archivedAdded = Archived.merge(
+            archivesToAdd(MessageStore.conversations.value, items, payload.archived, Muted::mayAnnounce)
+        )
 
         val currentReplies = QuickReplies.current()
         val mergedReplies = mergeQuickReplies(currentReplies, payload.quickReplies)
@@ -160,13 +164,30 @@ object Restore {
         incoming.filter { (id, text) -> text.isNotBlank() && current[id].isNullOrBlank() }
 
     /**
-     * The threads to put away again: archived in the backup, and new to this phone. One already
-     * here is in the inbox because someone wrote, or because it was wanted there.
+     * The threads to put away again: those of [archived] that, going by what is in them [now],
+     * nothing since the backup's [items] would have taken back out. A month-old file has no
+     * business putting a new text out of sight.
+     *
+     * What takes one out is the same as on the day: anything written here, and a text from somebody
+     * who [mayAnnounce] it. Without that last part a muted chat was back in the inbox after a
+     * restore, for a text that would have left it where it was by arriving.
+     *
+     * It used to be only the threads this phone did not have. But after a reinstall it has them:
+     * the phone's own texts were imported first, and every archived chat came back to the inbox.
      */
-    internal fun archivesToAdd(here: Collection<String>, payload: BackupPayload): List<String> {
-        val present = here.toSet()
-        val restored = payload.conversations.map { it.id }.toSet()
-        return payload.archived.filter { it in restored && it !in present }
+    internal fun archivesToAdd(
+        now: List<Conversation>,
+        items: List<ImportItem>,
+        archived: List<String>,
+        mayAnnounce: (address: String) -> Boolean
+    ): List<String> {
+        val ends = items.groupingBy { MessageStore.conversationId(it.channel, it.address) }
+            .fold(0L) { end, item -> maxOf(end, item.timestamp) }
+        val stillAway = now.filter { thread ->
+            val end = ends[thread.id] ?: return@filter false
+            thread.messages.none { it.timestamp > end && (!it.incoming || mayAnnounce(thread.title)) }
+        }.map { it.id }.toSet()
+        return archived.filter { it in stillAway }
     }
 
     private fun tidy(list: List<String>): List<String> =

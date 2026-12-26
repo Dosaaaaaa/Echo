@@ -267,17 +267,24 @@ class RestoreTest {
     }
 
     @Test
-    fun `only a thread new to this phone is archived by a restore`() {
-        // One that is already here may have come back to the inbox because someone wrote. A
-        // month-old file has no business putting that text out of sight.
-        val here = MessageStore.conversationId(Channel.SMS, "+919900012345")
-        val fresh = MessageStore.conversationId(Channel.SMS, "VM-ALERTS")
-        val payload = BackupPayload(
-            exportedAt = 1L, appVersion = "1.15-echo",
-            conversations = backupOf(convo("+919900012345", msg(here, "a", 1)), convo("VM-ALERTS", msg(fresh, "b", 2))),
-            archived = listOf(here, fresh, "SMS:5550000000")
-        )
-        assertEquals(listOf(fresh), Restore.archivesToAdd(listOf(here), payload))
+    fun `a thread is put away again unless something since has taken it out`() {
+        // One that has gone on is in the inbox because someone wrote. A month-old file has no
+        // business putting that text out of sight.
+        val heard = { _: String -> true }
+        val anaya = MessageStore.conversationId(Channel.SMS, "+919900012345")
+        val bank = MessageStore.conversationId(Channel.SMS, "VM-ALERTS")
+        val backup = backupOf(convo("+919900012345", msg(anaya, "a", 1)), convo("VM-ALERTS", msg(bank, "b", 2)))
+        val items = Restore.toImportItems(backup)
+        val archived = listOf(anaya, bank, "SMS:5550000000")
+        assertEquals(listOf(anaya, bank), Restore.archivesToAdd(backup, items, archived, heard))
+
+        val wentOn = convo("+919900012345", msg(anaya, "a", 1), msg(anaya, "are you there?", 3))
+        assertEquals(listOf(bank), Restore.archivesToAdd(listOf(wentOn, backup.last()), items, archived, heard))
+        // From somebody muted it never came back, so it is not kept out now. An answer is another matter.
+        val muted = { address: String -> address != "+919900012345" }
+        assertEquals(listOf(anaya, bank), Restore.archivesToAdd(listOf(wentOn, backup.last()), items, archived, muted))
+        val answered = convo("+919900012345", msg(anaya, "a", 1), msg(anaya, "yes", 4, incoming = false))
+        assertEquals(listOf(bank), Restore.archivesToAdd(listOf(answered, backup.last()), items, archived, muted))
         assertFalse(Restore.Result(archivedAdded = 1).addedNothing)
         assertFalse(Restore.Result(mutedAdded = 1).addedNothing)
     }

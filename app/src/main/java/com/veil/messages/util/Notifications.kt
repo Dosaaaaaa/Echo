@@ -8,6 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -92,6 +95,12 @@ object Notifications {
      */
     const val EXTRA_SUBSCRIPTION_ID = "extra_subscription_id"
 
+    /** On the "You: …" that confirms a reply: which message it is about. */
+    private const val EXTRA_REPLY_ID = "extra_reply_id"
+
+    /** See [takeDownReply]. */
+    private const val REPLY_SETTLES_MS = 700L
+
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
@@ -130,6 +139,9 @@ object Notifications {
      * same person's conversation notification, which is about messages it did.
      */
     internal fun mmsId(address: String): Int = ("mms:" + PhoneNumbers.key(address)).hashCode()
+
+    /** The id of a [notifyNotSent] notice, which stands beside the person's texts and not over them. */
+    internal fun unsentId(address: String): Int = ("unsent:" + PhoneNumbers.key(address)).hashCode()
 
     /**
      * Which messages a thread puts in the shade: the ones the user has not seen, oldest first,
@@ -229,13 +241,18 @@ object Notifications {
     }
 
     /**
-     * Says that a scheduled text did not go. Whoever wrote it did so hours ago and is not looking
-     * at the thread, so without this a text that failed at eight is found out about at noon.
+     * Says that a text did not go, when whoever wrote it is not looking at the thread. One that was
+     * scheduled was written hours ago, and without this a text that failed at eight is found out
+     * about at noon. One typed into the shade was written without opening Echo at all.
+     *
+     * [messageId] is the text it is about, where there is one to name. For a reply, the "You: …"
+     * that [showReplied] put up comes down: it said the text had gone, and stood there saying so.
      */
-    fun notifyNotSent(context: Context, address: String) {
+    fun notifyNotSent(context: Context, address: String, messageId: String? = null) {
         if (!canPost(context)) return
         ensureChannel(context)
-        val id = ("unsent:" + PhoneNumbers.key(address)).hashCode()
+        if (messageId != null) takeDownReply(context.applicationContext, messageId)
+        val id = unsentId(address)
         val open = launchPending(context, id, address)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
@@ -255,8 +272,36 @@ object Notifications {
         runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
     }
 
-    /** Replaces a notification with a short confirmation once a reply has been sent. */
-    fun showReplied(context: Context, address: String, notifId: Int, sender: String, replyText: String) {
+    /** Takes that notice down once the thread is open, where the bubble says it and can resend. */
+    fun clearNotSent(context: Context, address: String) {
+        runCatching { NotificationManagerCompat.from(context).cancel(unsentId(address)) }
+    }
+
+    /**
+     * Takes down the "You: …" of a reply that turned out not to have gone.
+     *
+     * After a moment, because for half a second after a reply the shade holds on to what it was
+     * typed into. The phone can refuse a text faster than that, and taken down at once, "You: …"
+     * was gone from Android's list of notifications and still on the screen, where nothing could
+     * reach it any more. One that had only just popped up is kept by an open shade either way,
+     * until that is closed. And by its message rather than its id, which by then may be showing a
+     * newer text or a later reply.
+     */
+    private fun takeDownReply(context: Context, messageId: String) {
+        Handler(Looper.getMainLooper()).postDelayed({
+            activeNotifications(context)
+                .filter { it.notification.extras.getString(EXTRA_REPLY_ID) == messageId }
+                .forEach { NotificationManagerCompat.from(context).cancel(it.id) }
+        }, REPLY_SETTLES_MS)
+    }
+
+    /**
+     * Replaces a notification with a short confirmation once a reply has been handed over. Whether
+     * it leaves the phone is not known yet: if it does not, [notifyNotSent] takes this down again.
+     */
+    fun showReplied(
+        context: Context, address: String, notifId: Int, sender: String, replyText: String, messageId: String
+    ) {
         if (!canPost(context)) return
         ensureChannel(context)
         val open = launchPending(context, notifId, address)
@@ -269,6 +314,7 @@ object Notifications {
             .setContentTitle(sender)
             .setContentText(context.getString(R.string.notification_you_said, replyText))
             .setStyle(style)
+            .addExtras(Bundle().apply { putString(EXTRA_REPLY_ID, messageId) })
             .setColor(ACCENT_COLOR)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)

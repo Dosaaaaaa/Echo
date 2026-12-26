@@ -259,7 +259,8 @@
         <item quantity="one">%d scheduled message won\'t be sent</item>
         <item quantity="other">%d scheduled messages won\'t be sent</item>
     </plurals>
-    <string name="unsent_title">Your message to %1$s wasn\'t sent</string>
+    <!-- Those two words first: after a phone number, the end of a longer title is cut off. -->
+    <string name="unsent_title">Not sent to %1$s</string>
     <string name="unsent_body">Open Echo to see it and try again.</string>
     <string name="unsent_label">Scheduled message not sent</string>
     <!-- Before the text of a scheduled message, in the inbox. -->
