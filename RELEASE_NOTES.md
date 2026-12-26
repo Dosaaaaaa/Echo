@@ -1,6 +1,6 @@
 # Echo — Release Notes
 
-## v1.21-echo — unreleased
+## v1.21-echo — 26 December 2026
 
 ### Changed
 

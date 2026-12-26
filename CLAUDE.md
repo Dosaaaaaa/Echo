@@ -345,7 +345,7 @@ R8 is on from S08 (12.8 MB → 2.5 MB). Two consequences for anything written af
 ## Releases
 
 One version bump per release, not per session. `app/build.gradle.kts` carries
-`versionCode` / `versionName` (`1.20-echo` / 19 at time of writing); `RELEASE_NOTES.md`
+`versionCode` / `versionName` (`1.21-echo` / 20 at time of writing); `RELEASE_NOTES.md`
 gets a section per release, written in the same voice as the existing entries —
 what changed for the person using it, not what changed in the code.
 

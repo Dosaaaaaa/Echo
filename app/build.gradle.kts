@@ -25,8 +25,8 @@ android {
         applicationId = "com.veil.messages"
         minSdk = 26
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.20-echo"
+        versionCode = 20
+        versionName = "1.21-echo"
         vectorDrawables { useSupportLibrary = true }
     }
 
