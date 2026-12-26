@@ -36,6 +36,14 @@
 - **A finished link stays finished.** If another app had opened Echo to write to a number, New
   Message could come back by itself days later.
 
+- **Echo opens once.** After a link like that, every tap on Echo's icon added another inbox, and going
+  back went through all of them.
+
+- **The same link works twice.** Tapping it again could show your inbox. Now it opens New Message, or
+  takes you back to the one you had started, with your words still in it.
+
+- **You can see a new quick reply as you type it.** The keyboard used to cover the box in Settings.
+
 ## v1.20-echo — 25 December 2026
 
 ### Added

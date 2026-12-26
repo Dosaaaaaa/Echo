@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.veil.messages.data.ContactStore
+import com.veil.messages.data.PhoneNumbers
 import com.veil.messages.ui.theme.Accent
 import com.veil.messages.ui.theme.Divider
 import com.veil.messages.ui.theme.OnAvatar
@@ -56,12 +57,23 @@ import com.veil.messages.ui.theme.avatarFill
  * back stack it lives on.
  */
 @Stable
-class NewMessageDraft(initialNumbers: List<String> = emptyList(), initialBody: String? = null) {
+class NewMessageDraft(initialNumbers: List<String> = emptyList(), private val initialBody: String? = null) {
     val recipients: SnapshotStateList<String> = mutableStateListOf<String>().apply {
-        addAll(initialNumbers.map { it.trim() }.filter { it.isNotBlank() }.distinct())
+        addAll(chips(initialNumbers))
     }
     val number: MutableState<String> = mutableStateOf("")
     val body: MutableState<String> = mutableStateOf(initialBody.orEmpty())
+
+    /**
+     * Whether this is the message a link to [numbers] saying [linkBody] asks for, however much has
+     * been written in it since. Only while it is still to those people and nobody else: a link to one
+     * person must never land on a message that has since been turned to another.
+     */
+    fun answers(numbers: List<String>, linkBody: String?): Boolean =
+        recipients.map { PhoneNumbers.key(it) } == chips(numbers).map { PhoneNumbers.key(it) } &&
+            number.value.isBlank() && initialBody.orEmpty() == linkBody.orEmpty()
+
+    private fun chips(numbers: List<String>) = numbers.map { it.trim() }.filter { it.isNotBlank() }.distinct()
 }
 
 /**

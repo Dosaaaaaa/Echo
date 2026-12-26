@@ -32,6 +32,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,6 +122,9 @@ fun SettingsScreen(
     ) { padding ->
         Column(
             Modifier
+                // Ends at the keyboard while it is up, and scrolls whatever is being typed in clear of
+                // it. The box for a new quick reply used to be behind it.
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 // Inside the scroll, so the page starts clear of the header and then runs
                 // on under it — what contentPadding does for the lazy lists.
@@ -552,7 +556,7 @@ private fun RowDivider() {
 @Composable
 private fun QuickRepliesSection() {
     val replies by QuickReplies.replies.collectAsState()
-    var newReply by remember { mutableStateOf("") }
+    var newReply by rememberSaveable { mutableStateOf("") }
 
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(

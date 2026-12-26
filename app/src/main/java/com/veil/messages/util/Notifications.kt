@@ -552,18 +552,16 @@ object Notifications {
      * Opens Echo from the shade: in [address]'s conversation, or on the inbox when the notification
      * is about nobody in particular.
      *
-     * Clearing the top closes an Echo that is already open and starts another, on the inbox. That is
-     * where a tap on "3 new messages" belongs, and not on whichever chat was left open. It is also
-     * where a tap on one person's text used to land, so for those the open Echo is kept, by single
-     * top, and told whose conversation to show.
+     * An Echo that is already open is kept for one person's text, and told whose conversation to
+     * show. A tap on "3 new messages" belongs on the inbox, and not on whichever chat was left open,
+     * so for that one the open Echo is closed and another starts. It takes clearing the whole task:
+     * `MainActivity` is single top, and clearing the top would only bring it forward as it was.
      */
     private fun launchPending(context: Context, requestCode: Int, address: String? = null): PendingIntent {
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            if (address != null) {
-                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                putExtra(EXTRA_ADDRESS, address)
-            }
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                if (address == null) Intent.FLAG_ACTIVITY_CLEAR_TASK else Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (address != null) putExtra(EXTRA_ADDRESS, address)
         }
         return PendingIntent.getActivity(
             context, requestCode, launch ?: Intent(),

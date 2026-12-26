@@ -275,11 +275,15 @@ migration of the whole back stack, not a convenience for one screen.
 A screen with another on top of it leaves the composition, and comes back with only what it held
 in `rememberSaveable`. Whatever has to survive opening a chat belongs there: the inbox's search,
 its filter, how far down a list was. It is kept in memory, below the locker, and never reaches the
-activity's saved state, which Android holds outside Echo. `Screen.Chat` is not a data class on
-purpose: opening a conversation again is a new visit to it.
+activity's saved state, which Android holds outside Echo. `Screen.Chat` and `Screen.NewMessage` are
+not data classes on purpose: opening one again is a new visit to it.
 
 A link or a notification is answered once. Android hands the last intent back whenever it restarts
 Echo, so `onCreate` ignores the one that comes with a restored activity or from recent apps.
+
+`MainActivity` is `singleTop`, so an Echo that is already open is told what was tapped, through
+`onNewIntent`, and stays where it was otherwise. Whatever has to start again on the inbox, like the
+tap on "3 new messages", must ask for the whole task to be cleared.
 
 ### Identity of a person
 

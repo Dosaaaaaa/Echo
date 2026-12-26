@@ -1551,18 +1551,19 @@ permissions" — it is *find the system component that already holds it.*
   whenever Android restarted it, on top of the chat a notification had opened. Proved on an
   Android 15 emulator and then on the phone (Android 16), with invented data, in the debug build.
   The debug install cannot show the default-SMS row, so that one was settled by running the phone's
-  own check on the real Echo: it fails there for RECEIVE_WAP_PUSH, so 1.20 has the fault. Still open:
+  own check on the real Echo: it fails there for RECEIVE_WAP_PUSH, so 1.20 has the fault.
+
+  Two more came out of trying it on the phone, and were fixed and tried there the same day. Once a
+  `sms:` link had started Echo, every tap on its icon stacked another Echo on top, and the same link
+  tapped again showed the inbox. `MainActivity` is `singleTop` now; the tap on "3 new messages" clears
+  the task to get its inbox, and a link tapped twice goes back to the message it opened
+  (`NewMessageDraft.answers`). And the keyboard covered *Add a quick reply* in Settings, which makes
+  room for it now and keeps a half-typed one while another screen is on top. Still open:
   - Not seen in a minified build. The import was not tried on the phone, where it would have copied
     real texts into the debug install.
-  - A link can leave Echo stacking copies of itself, as it could before. `MainActivity` declares no
-    launch mode, so once a `sms:` link is what started it, every tap on the icon opens another Echo on
-    its inbox, and Back goes through the old ones. The same link tapped again shows the inbox instead
-    of New Message. That was already so while Echo was running; once Android had closed it, 1.20 did
-    open New Message, and ignoring repeated intents in `onCreate` is what ended that. `singleTop`
-    looks like the answer to all of it. The tap on "3 new messages" counts on the open Echo being
-    closed, so it would then have to ask for the inbox itself.
-  - The keyboard covers *Add a quick reply* in Settings, which makes no room for it, so what is typed
-    there cannot be seen. A half-typed one is also lost on leaving Settings.
+  - One way to a second Echo is left. If a link started it and it was left with a file picker open, a
+    tap on the icon opens another on top of the picker, and Back goes through both. Nothing is lost.
+    `singleTask` would end it by closing the picker, for everyone who leaves one open.
   - Messages an earlier import doubled stay doubled. Two that say the same thing can be two texts,
     so nothing removes them.
   - A text resent long after it failed keeps its first time here, so an import can still double it.

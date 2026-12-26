@@ -126,7 +126,11 @@ private sealed interface Screen {
      */
     class Chat(val id: String, val at: String? = null) : Screen
     data object Starred : Screen
-    data class NewMessage(
+    /**
+     * Not a data class either. Two messages begun by the same link are two messages, and while they
+     * were equal the second went on the stack with the first still showing.
+     */
+    class NewMessage(
         val addresses: List<String> = emptyList(),
         val body: String? = null
     ) : Screen {
@@ -730,7 +734,10 @@ private fun AppRoot(
         val target = pendingCompose.value
         if (target != null) {
             pendingCompose.value = null
-            push(Screen.NewMessage(target.addresses, target.body))
+            // The same link again is someone coming back to the message it opened, half-written or not.
+            val open = backStack.last() as? Screen.NewMessage
+            if (open == null || !open.draft.answers(target.addresses, target.body))
+                push(Screen.NewMessage(target.addresses, target.body))
         }
     }
 
