@@ -162,7 +162,8 @@ object Notifications {
      * Shows an incoming text. [address] is the raw phone number used to reply; [sender] is
      * the display name (or the number) shown to the user. The notification carries an inline
      * direct-reply field, a "Mark as read" button that clears the thread without opening the
-     * app, and either a copy-the-code button or a tap-to-send canned reply.
+     * app, and either a copy-the-code button or a tap-to-send canned reply. A sender that is a
+     * name and not a number gets neither kind of reply.
      */
     fun notifyMessage(
         context: Context,
@@ -235,7 +236,7 @@ object Notifications {
         if (!canPost(context)) return
         ensureChannel(context)
         val id = ("unsent:" + PhoneNumbers.key(address)).hashCode()
-        val open = launchPending(context, id)
+        val open = launchPending(context, id, address)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.unsent_title, Contacts.nameFor(context, address)))
@@ -255,9 +256,10 @@ object Notifications {
     }
 
     /** Replaces a notification with a short confirmation once a reply has been sent. */
-    fun showReplied(context: Context, notifId: Int, sender: String, replyText: String) {
+    fun showReplied(context: Context, address: String, notifId: Int, sender: String, replyText: String) {
         if (!canPost(context)) return
         ensureChannel(context)
+        val open = launchPending(context, notifId, address)
         val you = Person.Builder().setName(context.getString(R.string.notification_you)).build()
         val style = NotificationCompat.MessagingStyle(you)
             .setConversationTitle(sender)
@@ -271,8 +273,9 @@ object Notifications {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
+            .setContentIntent(open)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicVersion(context, null))
+            .setPublicVersion(publicVersion(context, open))
             // Outside the group, like the MMS notice: replying marks the thread read, which
             // empties the summary, and a summary takes its children down when it goes.
             .build()
@@ -421,7 +424,7 @@ object Notifications {
         ensureChannel(context)
 
         val notifId = threadId(address)
-        val contentPending = launchPending(context, notifId)
+        val contentPending = launchPending(context, notifId, address)
 
         // MessagingStyle renders as a true chat bubble in the shade — sender name, message
         // and timestamp laid out like a conversation — which reads far better than a plain
@@ -456,8 +459,9 @@ object Notifications {
             .setContentIntent(contentPending)
             .setGroup(GROUP_KEY)
             .setOnlyAlertOnce(!alertAgain)
-            .addAction(replyAction(context, address, notifId, subscriptionId))
-            .addAction(markReadAction(context, address, notifId))
+        val answerable = PhoneNumbers.isNumber(address)
+        if (answerable) builder.addAction(replyAction(context, address, notifId, subscriptionId))
+        builder.addAction(markReadAction(context, address, notifId))
 
         // A burst of texts is one notification with several messages in it; the count keeps
         // the launcher badge and the collapsed line honest about how many that is.
@@ -470,7 +474,7 @@ object Notifications {
         // it back here is the apology. With no code, the slot goes to a canned reply.
         if (code != null) {
             builder.addAction(copyCodeAction(context, address, notifId, code))
-        } else {
+        } else if (answerable) {
             QuickReplies.current().take(1).forEachIndexed { i, text ->
                 builder.addAction(cannedAction(context, address, notifId, text, i, subscriptionId))
             }
@@ -544,10 +548,23 @@ object Notifications {
         context.getSystemService(NotificationManager::class.java)?.activeNotifications?.toList()
     }.getOrNull().orEmpty()
 
-    /** Opens Echo from the shade. The app decides where to land; the notification only asks. */
-    private fun launchPending(context: Context, requestCode: Int): PendingIntent {
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
-            ?.apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP }
+    /**
+     * Opens Echo from the shade: in [address]'s conversation, or on the inbox when the notification
+     * is about nobody in particular.
+     *
+     * Clearing the top closes an Echo that is already open and starts another, on the inbox. That is
+     * where a tap on "3 new messages" belongs, and not on whichever chat was left open. It is also
+     * where a tap on one person's text used to land, so for those the open Echo is kept, by single
+     * top, and told whose conversation to show.
+     */
+    private fun launchPending(context: Context, requestCode: Int, address: String? = null): PendingIntent {
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (address != null) {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(EXTRA_ADDRESS, address)
+            }
+        }
         return PendingIntent.getActivity(
             context, requestCode, launch ?: Intent(),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

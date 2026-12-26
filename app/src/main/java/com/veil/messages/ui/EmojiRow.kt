@@ -37,6 +37,19 @@ fun RowScope.EmojiRow(onPick: (String) -> Unit) {
     }
 }
 
+/**
+ * A quick reply put in the box, for the send button to send. Tapping one used to send it there and
+ * then, from a row a few millimetres above where everyone taps to start typing.
+ *
+ * It takes the place of nothing but another of the [replies], which is someone changing their mind.
+ * Words of their own stay, with the reply after them.
+ */
+internal fun TextFieldValue.withReply(reply: String, replies: List<String>): TextFieldValue {
+    val typed = text.trim()
+    val all = if (typed.isEmpty() || typed in replies) reply else "$typed $reply"
+    return TextFieldValue(all, TextRange(all.length))
+}
+
 /** [text] typed at the cursor, over whatever is selected, leaving the cursor after it. */
 internal fun TextFieldValue.typed(text: String): TextFieldValue {
     val at = selection.min

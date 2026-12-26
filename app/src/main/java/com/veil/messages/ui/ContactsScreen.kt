@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,7 +67,7 @@ fun ContactsScreen(
     val pinnedKeys by Pins.pinned.collectAsState()
     var editing by remember { mutableStateOf<Contact?>(null) }
     var creating by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -73,8 +75,12 @@ fun ContactsScreen(
     val pinned = remember(matches, pinnedKeys) { matches.filter { Pins.keyFor(it.number) in pinnedKeys } }
     val others = remember(matches, pinnedKeys) { matches.filterNot { Pins.keyFor(it.number) in pinnedKeys } }
 
+    // Read from the top, or the list opens wherever the row it was showing is among the matches.
+    val listState = rememberLazyListState()
+    fun search(text: String) { query = text; listState.requestScrollToItem(0) }
+
     // Back closes an active search before it leaves the address book.
-    BackHandler(enabled = query.isNotEmpty()) { query = "" }
+    BackHandler(enabled = query.isNotEmpty()) { search("") }
 
     // In-app bulk importer. We read the system address book *ourselves* and show an
     // in-app multi-select (with select-all) instead of the system one-at-a-time picker —
@@ -139,7 +145,7 @@ fun ContactsScreen(
                 if (contacts.isNotEmpty()) {
                     SearchField(
                         value = query,
-                        onValueChange = { query = it },
+                        onValueChange = { search(it) },
                         placeholder = "Search name or number"
                     )
                 }
@@ -154,7 +160,7 @@ fun ContactsScreen(
                 onImport = { importFromPhone() }
             )
         } else {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = padding.clearOfBars()) {
+            LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = padding.clearOfBars()) {
                 item(key = "privacy") {
                     PrivacyNote()
                     HorizontalDivider(color = Divider)

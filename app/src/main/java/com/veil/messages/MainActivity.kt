@@ -31,12 +31,15 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import com.veil.messages.data.Appearance
 import com.veil.messages.data.Archived
 import com.veil.messages.data.Transcript
@@ -117,7 +120,11 @@ private val FIRST_PERMS = SMS_PERMS + Manifest.permission.READ_SMS
 private sealed interface Screen {
     /** The inbox. Named Inbox, not List, so it cannot shadow kotlin.collections.List. */
     data object Inbox : Screen
-    data class Chat(val id: String, val at: String? = null) : Screen
+    /**
+     * Not a data class: opening a conversation again is a new visit to it. Tapping its notification
+     * while it is already up has to start at the text that was tapped, not where it was left.
+     */
+    class Chat(val id: String, val at: String? = null) : Screen
     data object Starred : Screen
     data class NewMessage(
         val addresses: List<String> = emptyList(),
@@ -146,6 +153,9 @@ class MainActivity : FragmentActivity() {
      */
     private val pendingCompose = mutableStateOf<ComposeIntent.Target?>(null)
 
+    /** The conversation whose notification was tapped, until the back stack has it. */
+    private val pendingThread = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SecureStore.init(this)
@@ -157,7 +167,15 @@ class MainActivity : FragmentActivity() {
             window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         }
 
-        pendingCompose.value = composeTargetFrom(intent)
+        // Android repeats the last intent when it brings back an Echo it had closed, and when Echo is
+        // opened from the recent apps. The link or the notification in it was answered at the time: an
+        // old `sms:` link used to open New Message again, on top of whatever had been asked for since.
+        val repeated = savedInstanceState != null ||
+            intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (!repeated) {
+            pendingCompose.value = composeTargetFrom(intent)
+            pendingThread.value = threadFrom(intent)
+        }
 
         // Before setContent, so the first frame is already laid out under the bars.
         drawUnderBars(dark = Appearance.look.value.isDark(isNight(resources.configuration)))
@@ -178,7 +196,7 @@ class MainActivity : FragmentActivity() {
                 // from anything typed into Echo.
                 NoKeyboardLearning {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        AppRoot(activity = this, pendingCompose = pendingCompose)
+                        AppRoot(activity = this, pendingCompose = pendingCompose, pendingThread = pendingThread)
                     }
                 }
             }
@@ -186,14 +204,15 @@ class MainActivity : FragmentActivity() {
     }
 
     /**
-     * The activity is usually already running when a `sms:` link is tapped, so the intent
-     * arrives here rather than at [onCreate]. Without this the tap would simply bring the
-     * inbox forward and drop the number.
+     * The activity is usually already running when a `sms:` link or a notification is tapped, so
+     * the intent arrives here rather than at [onCreate]. Without this the tap would simply bring
+     * Echo forward as it was and drop the number.
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         composeTargetFrom(intent)?.let { pendingCompose.value = it }
+        threadFrom(intent)?.let { pendingThread.value = it }
     }
 }
 
@@ -203,10 +222,15 @@ private fun composeTargetFrom(intent: Intent?): ComposeIntent.Target? {
     return ComposeIntent.parse(intent.dataString, intent.getStringExtra(Intent.EXTRA_TEXT))
 }
 
+/** The conversation a tapped notification is about, or null if that is not what opened Echo. */
+private fun threadFrom(intent: Intent): String? = intent.getStringExtra(Notifications.EXTRA_ADDRESS)
+    ?.let { MessageStore.conversationId(Channel.SMS, it) }
+
 @Composable
 private fun AppRoot(
     activity: FragmentActivity,
-    pendingCompose: MutableState<ComposeIntent.Target?>
+    pendingCompose: MutableState<ComposeIntent.Target?>,
+    pendingThread: MutableState<String?>
 ) {
     val locked by LockState.locked.collectAsState()
     val conversations by MessageStore.conversations.collectAsState()
@@ -594,6 +618,18 @@ private fun AppRoot(
         if (gone > 0) Notifications.refreshSummary(activity)
     }
 
+    // A tapped notification lands in its conversation. Above the locker, unlike the composer below:
+    // the back stack is out of sight until Echo is unlocked, so the passcode opens straight onto the
+    // chat instead of showing the inbox on the way there.
+    LaunchedEffect(pendingThread.value) {
+        val id = pendingThread.value ?: return@LaunchedEffect
+        pendingThread.value = null
+        // One chat takes another's place, or a morning of notifications is a morning of going back.
+        // Anything else stays underneath, a half-written message included.
+        val chat = Screen.Chat(id)
+        if (backStack.last() is Screen.Chat) replaceTop(chat) else push(chat)
+    }
+
     // --- The locker gates everything ---
     if (locked || rekeying) {
         val biometricEnabled = !rekeying && hasPin && fingerprintWorks &&
@@ -698,7 +734,8 @@ private fun AppRoot(
         }
     }
 
-    Crossfade(targetState = screen, animationSpec = tween(280), label = "screen") { s ->
+    @Composable
+    fun Show(s: Screen) {
         when (s) {
             is Screen.Inbox -> ConversationListScreen(
                 conversations = folders.inbox,
@@ -735,14 +772,25 @@ private fun AppRoot(
             )
             is Screen.Chat -> {
                 val convo = conversations.firstOrNull { it.id == s.id }
+                // A notification can outlast the conversation it is about. The store is asked, because
+                // a thread made a moment ago is in it before it is in the list above.
+                LaunchedEffect(Unit) {
+                    if (MessageStore.isOpen && MessageStore.conversation(s.id) == null) pop()
+                }
                 // Clear the unread badge on open, and again if a new text lands while it's open.
                 // The thread's notification goes with it, read or not: it now replays the
                 // unread messages, so one left standing in the shade would keep offering texts
                 // that are being read here.
+                //
+                // Open means on the screen. With auto-lock set to wait, this goes on running after
+                // Echo has been left, and an answer from the person last written to was marked read
+                // and its notification taken down before anybody had seen it.
                 LaunchedEffect(s.id, convo?.unreadCount) {
                     val address = convo?.title ?: return@LaunchedEffect
-                    if (convo.hasUnread) MessageStore.markRead(s.id)
-                    Notifications.clearThread(activity, address)
+                    activity.lifecycle.withResumed {
+                        if (convo.hasUnread) MessageStore.markRead(s.id)
+                        Notifications.clearThread(activity, address)
+                    }
                 }
                 val retention by Retention.policy.collectAsState()
                 val waiting by Scheduled.messages.collectAsState()
@@ -904,6 +952,22 @@ private fun AppRoot(
                 },
                 onBack = { pop() }
             )
+        }
+    }
+
+    // Going back finds a screen as it was left: how far down it was, and what was being looked for.
+    // A pushed screen takes the one beneath it away, and the inbox used to come back from every chat
+    // scrolled to the top with the search gone.
+    //
+    // Kept in this process and nowhere else. With the activity's registry in reach, whatever was
+    // typed into a search would also go into the state Android holds for an app it may have to bring
+    // back. It sits below the locker, so an unlocked Echo opens on what is newest.
+    CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+        val places = rememberSaveableStateHolder()
+        Crossfade(targetState = screen, animationSpec = tween(280), label = "screen") { s ->
+            places.SaveableStateProvider(s) { Show(s) }
+            // Closed rather than covered, so it opens from the top the next time.
+            DisposableEffect(s) { onDispose { if (s !in backStack) places.removeState(s) } }
         }
     }
 

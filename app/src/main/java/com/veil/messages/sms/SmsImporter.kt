@@ -37,6 +37,7 @@ object SmsImporter {
             Telephony.Sms.ADDRESS,
             Telephony.Sms.BODY,
             Telephony.Sms.DATE,
+            Telephony.Sms.DATE_SENT,
             Telephony.Sms.TYPE
         )
         val items = ArrayList<ImportItem>()
@@ -48,6 +49,7 @@ object SmsImporter {
                 val iAddr = c.getColumnIndex(Telephony.Sms.ADDRESS)
                 val iBody = c.getColumnIndex(Telephony.Sms.BODY)
                 val iDate = c.getColumnIndex(Telephony.Sms.DATE)
+                val iSent = c.getColumnIndex(Telephony.Sms.DATE_SENT)
                 val iType = c.getColumnIndex(Telephony.Sms.TYPE)
                 while (c.moveToNext()) {
                     val addr = c.getString(iAddr)?.takeIf { it.isNotBlank() } ?: continue
@@ -55,13 +57,14 @@ object SmsImporter {
                     val date = if (iDate >= 0) c.getLong(iDate) else System.currentTimeMillis()
                     val type = if (iType >= 0) c.getInt(iType) else Telephony.Sms.MESSAGE_TYPE_INBOX
                     val incoming = type != Telephony.Sms.MESSAGE_TYPE_SENT
-                    items.add(ImportItem(Channel.SMS, addr, body, date, incoming))
+                    val sentAt = if (iSent >= 0) c.getLong(iSent) else 0
+                    items.add(ImportItem(Channel.SMS, addr, body, date, incoming, sentAt = sentAt))
                 }
             } != null
         }.getOrDefault(false)
         if (!read) return@withContext null
-        val added = if (items.isEmpty()) 0 else MessageStore.importBatch(items)
-        // Locked part-way: importBatch kept nothing, and 0 would read as "nothing new".
+        val added = if (items.isEmpty()) 0 else MessageStore.importFromPhone(items)
+        // Locked part-way: importFromPhone kept nothing, and 0 would read as "nothing new".
         added.takeIf { MessageStore.isOpen }
     }
 

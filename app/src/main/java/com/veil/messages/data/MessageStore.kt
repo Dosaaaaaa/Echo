@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.util.UUID
+import kotlin.math.abs
 
 /**
  * In-memory + encrypted-on-disk repository of all conversations. Safe to call
@@ -516,6 +517,58 @@ object MessageStore {
             }
             return result.added
         }
+    }
+
+    /**
+     * As [importBatch], for the texts in the phone's own store. Returns how many of them were new
+     * here, going by [newToEcho] and not by the exact time.
+     */
+    fun importFromPhone(texts: List<ImportItem>): Int =
+        synchronized(lock) { importBatch(newToEcho(_conversations.value, texts)) }
+
+    /** How far apart the phone and Echo may have dated one text. See [newToEcho]. */
+    private const val SAME_TEXT_MS = 5 * 60_000L
+
+    /**
+     * The [texts] from the phone's store that Echo does not have yet.
+     *
+     * The two keep different times for one text, so "same body, same time" took the phone's copy
+     * for another message and put it in the thread a second time. A text sent from here while some
+     * other app is the default is written into the phone's store by the phone itself, when the
+     * network accepts it, a few seconds after Echo kept it. A received one is dated there by its
+     * arrival, and here by [ImportItem.sentAt].
+     *
+     * So either of the phone's times will do for an exact match, and what is left is paired with
+     * the nearest message that says the same thing in the same direction. A message answers for one
+     * text only, or somebody who wrote "ok" twice would be left with one.
+     *
+     * Not for restoring a backup. Echo wrote that itself, and its times are the same times.
+     */
+    internal fun newToEcho(current: List<Conversation>, texts: List<ImportItem>): List<ImportItem> {
+        val here = HashMap<Triple<String, Boolean, String>, MutableList<Message>>()
+        current.forEach { thread ->
+            thread.messages.forEach {
+                here.getOrPut(Triple(thread.id, it.incoming, it.body)) { ArrayList() }.add(it)
+            }
+        }
+
+        class Match(val text: Int, val message: String, val apart: Long)
+        val matches = texts.flatMapIndexed { i, text ->
+            val times = listOfNotNull(text.timestamp, text.sentAt.takeIf { it > 0 })
+            here[Triple(conversationId(text.channel, text.address), text.incoming, text.body)].orEmpty()
+                .map { message -> Match(i, message.id, times.minOf { abs(it - message.timestamp) }) }
+                .filter { it.apart <= SAME_TEXT_MS }
+        }.sortedBy { it.apart }
+
+        val known = HashSet<Int>()
+        val answered = HashSet<String>()
+        matches.forEach {
+            if (it.apart == 0L || (it.text !in known && it.message !in answered)) {
+                known += it.text
+                answered += it.message
+            }
+        }
+        return texts.filterIndexed { i, _ -> i !in known }
     }
 
     /**

@@ -9,8 +9,19 @@ import android.provider.Telephony
 /** Helpers for checking / requesting the system "default SMS app" role. */
 object DefaultSms {
 
+    /**
+     * Whether Echo is the app the phone hands its texts to.
+     *
+     * From Android 10 on this is asked of the role itself. `getDefaultSmsPackage`, when it is the
+     * default app that asks, also looks for every permission Android expects a messaging app to
+     * hold, and answers "nobody" if one is missing. Echo does not ask for RECEIVE_WAP_PUSH, so on
+     * Android 15 it was the default app while Settings went on offering to make it so, on a row
+     * that did nothing when tapped.
+     */
     fun isDefault(context: Context): Boolean =
-        context.packageName == Telephony.Sms.getDefaultSmsPackage(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_SMS) == true
+        else context.packageName == Telephony.Sms.getDefaultSmsPackage(context)
 
     /**
      * Returns an Intent that asks the system to make Veil the default SMS app,

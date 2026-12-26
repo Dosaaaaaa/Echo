@@ -1,5 +1,41 @@
 # Echo — Release Notes
 
+## v1.21-echo — unreleased
+
+### Changed
+
+- **Quick replies wait for you.** Tapping one in a chat puts it in the message box, to check or add
+  to, instead of sending it there and then. On a notification a tap still sends it.
+
+- **No message box where you can't reply.** Banks and shops often text under a name, like VM-ALERTS,
+  with no number behind it. Their chats say so now, and their notifications no longer offer a reply.
+
+- **Sentences start with a capital letter** as you type.
+
+### Fixed
+
+- **A notification opens its conversation.** It used to open your inbox and leave you to find the
+  chat. If Echo is locked, your passcode comes first.
+
+- **Going back finds your place.** Leave a chat and your inbox is where you left it, with your search
+  still there. Settings and Contacts keep their place too. A new search, **Unread** and **Archived**
+  start from the top of the list.
+
+- **Texts are marked as read only once they are on screen.** If you had set Echo to lock after a
+  while and left it with a chat open, that person's next text lost its notification and was marked as
+  read before you had seen it.
+
+- **Importing no longer doubles a text you sent from Echo.** Anything doubled by an earlier import
+  stays until you delete it.
+
+- **Settings knows when Echo is your SMS app.** On some phones it went on offering to make Echo the
+  default when it already was, on a row that did nothing.
+
+- **Large text has room.** At the Largest message size, the lines of a message were crowded together.
+
+- **A finished link stays finished.** If another app had opened Echo to write to a number, New
+  Message could come back by itself days later.
+
 ## v1.20-echo — 25 December 2026
 
 ### Added

@@ -26,6 +26,22 @@ class PhoneNumbersTest {
         assertEquals("", PhoneNumbers.digits(""))
     }
 
+    // --- isNumber: whether there is anywhere to reply to --------------------------------
+
+    @Test
+    fun `a text can be sent to a number, however it is written, and to a short code`() {
+        listOf("+91 98765 43210", "(555) 123-4567", "57575").forEach {
+            assertTrue("'$it' can be replied to", PhoneNumbers.isNumber(it))
+        }
+    }
+
+    @Test
+    fun `a name is not somewhere a text can be sent, with digits in it or without`() {
+        listOf("VM-ALERTS", "AX-650025", "JD-BANK24", "", " ").forEach {
+            assertFalse("'$it' can't be replied to", PhoneNumbers.isNumber(it))
+        }
+    }
+
     // --- key: the identity used as a map key -------------------------------------------
 
     @Test

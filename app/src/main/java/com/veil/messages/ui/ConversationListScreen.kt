@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import kotlin.math.roundToInt
@@ -123,14 +124,22 @@ fun ConversationListScreen(
     var pendingDelete by remember { mutableStateOf<Conversation?>(null) }
     var actionsFor by remember { mutableStateOf<Conversation?>(null) }
     var pendingBlock by remember { mutableStateOf<Conversation?>(null) }
-    var query by remember { mutableStateOf("") }
+    // These, and how far down the list is, are still so after reading a thread: see AppRoot.
+    var query by rememberSaveable { mutableStateOf("") }
     val unreadTotal = conversations.sumOf { it.unreadCount }
-    var unreadOnly by remember { mutableStateOf(false) }
+    var unreadOnly by rememberSaveable { mutableStateOf(false) }
     val archivedUnread = archived.sumOf { it.unreadCount }
-    // The last unread thread was just opened. An empty list under a filter would look like loss.
-    LaunchedEffect(unreadTotal) { if (unreadTotal == 0) unreadOnly = false }
-    val context = LocalContext.current
     val listState = rememberLazyListState()
+
+    // A different set of threads is read from its top. Left alone the list holds on to the row it was
+    // showing, wherever that row is in the new set: a search begun further down opened in the middle
+    // of what it found, and leaving a filter landed half-way down the inbox. Asked for with the
+    // change and not before it, or the list holds on just the same.
+    fun showFromTop(change: () -> Unit) { change(); listState.requestScrollToItem(0) }
+
+    // The last unread thread was just opened. An empty list under a filter would look like loss.
+    LaunchedEffect(unreadTotal) { if (unreadTotal == 0 && unreadOnly) showFromTop { unreadOnly = false } }
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     val book by ContactStore.contacts.collectAsState()
@@ -142,9 +151,11 @@ fun ConversationListScreen(
     // the inbox is plainly showing: the rows fall back to the *system* address book, so matching
     // on the private book alone missed every thread named from system contacts. Resolved off the
     // main thread in one pass (Contacts.nameFor caches), then searched as plain strings so
-    // typing is never blocked on a content-resolver query.
-    val names by produceState(initialValue = emptyMap<String, String>(), conversations, archived, book) {
-        value = withContext(Dispatchers.IO) {
+    // typing is never blocked on a content-resolver query. Kept with the search, or coming back to
+    // one finds nobody by name until they have all been looked up again.
+    var names by rememberSaveable { mutableStateOf(emptyMap<String, String>()) }
+    LaunchedEffect(conversations, archived, book) {
+        names = withContext(Dispatchers.IO) {
             (conversations + archived).associate { it.title to Contacts.nameFor(context, it.title) }
         }
     }
@@ -164,9 +175,9 @@ fun ConversationListScreen(
     val (today, earlier) = others.partition { it.lastTimestamp >= midnight }
 
     // Back closes an active search before it backs out of the inbox.
-    BackHandler(enabled = unreadOnly) { unreadOnly = false }
-    BackHandler(enabled = inArchive) { onInArchive(false) }
-    BackHandler(enabled = query.isNotEmpty()) { query = "" }
+    BackHandler(enabled = unreadOnly) { showFromTop { unreadOnly = false } }
+    BackHandler(enabled = inArchive) { showFromTop { onInArchive(false) } }
+    BackHandler(enabled = query.isNotEmpty()) { showFromTop { query = "" } }
 
     GlassScaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -194,7 +205,7 @@ fun ConversationListScreen(
                 if (conversations.isNotEmpty() || archived.isNotEmpty()) {
                     SearchField(
                         value = query,
-                        onValueChange = { query = it },
+                        onValueChange = { showFromTop { query = it } },
                         placeholder = "Search name, number or message"
                     )
                     // Both are always here, so neither moves under a thumb when the last unread
@@ -203,20 +214,12 @@ fun ConversationListScreen(
                         InboxChip(
                             stringResource(R.string.inbox_unread_only), unreadOnly,
                             enabled = unreadTotal > 0 || unreadOnly
-                        ) {
-                            unreadOnly = !unreadOnly
-                            onInArchive(false)
-                            scope.launch { listState.scrollToItem(0) }
-                        }
+                        ) { showFromTop { unreadOnly = !unreadOnly; onInArchive(false) } }
                         InboxChip(
                             if (archivedUnread > 0) stringResource(R.string.archive_chip_new, archivedUnread)
                             else stringResource(R.string.archive_title),
                             inArchive
-                        ) {
-                            unreadOnly = false
-                            onInArchive(!inArchive)
-                            scope.launch { listState.scrollToItem(0) }
-                        }
+                        ) { showFromTop { unreadOnly = false; onInArchive(!inArchive) } }
                     }
                 }
             }

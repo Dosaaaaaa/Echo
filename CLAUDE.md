@@ -272,6 +272,15 @@ it on the rig.
 imported; it has been dropped rather than half-adopted. Adding it back is a deliberate
 migration of the whole back stack, not a convenience for one screen.
 
+A screen with another on top of it leaves the composition, and comes back with only what it held
+in `rememberSaveable`. Whatever has to survive opening a chat belongs there: the inbox's search,
+its filter, how far down a list was. It is kept in memory, below the locker, and never reaches the
+activity's saved state, which Android holds outside Echo. `Screen.Chat` is not a data class on
+purpose: opening a conversation again is a new visit to it.
+
+A link or a notification is answered once. Android hands the last intent back whenever it restarts
+Echo, so `onCreate` ignores the one that comes with a restored activity or from recent apps.
+
 ### Identity of a person
 
 Threads, pins and blocklists all key on `PhoneNumbers.key(address)` — the last ten

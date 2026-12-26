@@ -64,7 +64,9 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,6 +86,7 @@ import com.veil.messages.data.Trash
 import com.veil.messages.ui.theme.Accent
 import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.Divider
+import com.veil.messages.ui.theme.MessageLineHeight
 import com.veil.messages.ui.theme.OnAccent
 import com.veil.messages.ui.theme.OnAvatar
 import com.veil.messages.ui.theme.SecondaryText
@@ -147,9 +150,15 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    // Held with its cursor, so an emoji goes in where it was being typed.
+    val canReply = conversation == null || conversation.channel != Channel.SMS ||
+        PhoneNumbers.isNumber(conversation.title)
+
+    // Held with its cursor, so an emoji goes in where it was being typed. Something typed to a
+    // sender that can't be answered, from when the box was offered there, is let go: its draft
+    // would mark the thread in the inbox with no box left to clear it from.
     var field by remember(conversation?.id) {
-        mutableStateOf(TextFieldValue(initialDraft, TextRange(initialDraft.length)))
+        val text = if (canReply) initialDraft else ""
+        mutableStateOf(TextFieldValue(text, TextRange(text.length)))
     }
     val draft = field.text
     val title = conversation?.title?.let { rememberDisplayName(it) } ?: ""
@@ -326,7 +335,7 @@ fun ChatScreen(
                                     )
                                     // Nobody by that name anywhere, and a number to give one to.
                                     if (title == conversation.title && conversation.channel == Channel.SMS &&
-                                        conversation.title.none { it.isLetter() }
+                                        PhoneNumbers.isNumber(conversation.title)
                                     ) DropdownMenuItem(
                                         text = { Text(stringResource(R.string.add_contact)) },
                                         leadingIcon = { Icon(Icons.Filled.PersonAdd, null, tint = Accent) },
@@ -391,13 +400,19 @@ fun ChatScreen(
             }
         },
         bottomBar = {
-            if (conversation != null) {
+            // An empty message box says a text can be sent from here.
+            if (!canReply) Text(
+                stringResource(R.string.chat_no_reply),
+                Modifier.fillMaxWidth().barBackdrop(atFoot = true).navigationBarsPadding().imePadding()
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                fontSize = 13.sp, lineHeight = 18.sp, color = SecondaryText, textAlign = TextAlign.Center
+            ) else if (conversation != null) {
                 val quickReplies by QuickReplies.replies.collectAsState()
                 var emojiOpen by remember { mutableStateOf(false) }
                 BackHandler(enabled = emojiOpen) { emojiOpen = false }
                 Column {
-                    // Floating over the thread rather than part of the bar: the emoji, and tap-to-send
-                    // canned replies for quick responses (e.g. "Can't talk right now").
+                    // Floating over the thread rather than part of the bar: the emoji, and canned
+                    // replies to put in the box for quick responses (e.g. "Can't talk right now").
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -426,7 +441,8 @@ fun ChatScreen(
                         ) {
                             quickReplies.forEach { text ->
                                 Box(
-                                    Modifier.frosted(CircleShape).clickable { onSend(text) }
+                                    Modifier.frosted(CircleShape)
+                                        .clickable { field = field.withReply(text, quickReplies) }
                                         .heightIn(min = 48.dp).padding(horizontal = 16.dp),
                                     contentAlignment = Alignment.Center
                                 ) { Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
@@ -446,7 +462,9 @@ fun ChatScreen(
                                 modifier = Modifier.weight(1f).fieldEdge(RoundedCornerShape(22.dp)),
                                 placeholder = { Text("Message", color = SecondaryText) },
                                 maxLines = 5,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default
+                                ),
                                 colors = TextFieldDefaults.colors(
                                     focusedContainerColor = FieldContainer,
                                     unfocusedContainerColor = FieldContainer,
@@ -637,10 +655,7 @@ fun ChatScreen(
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     // Only where a text can go: a bank's name has no number to send one to.
-                    if (msg.incoming && conversation?.channel == Channel.SMS &&
-                        PhoneNumbers.digits(conversation.title).isNotEmpty() &&
-                        conversation.title.none { it.isLetter() }
-                    ) {
+                    if (msg.incoming && conversation?.channel == Channel.SMS && canReply) {
                         ReactionPicker(thread.on[msg.id]?.yours) { tapback, remove ->
                             onReact(reactionText(tapback, msg.body, remove))
                             actionsFor = null
@@ -897,6 +912,7 @@ private fun MessageBubble(
                     Text(
                         body,
                         fontSize = textSp.sp,
+                        lineHeight = MessageLineHeight,
                         color = textColor,
                         onTextLayout = { layout = it }
                     )

@@ -47,4 +47,27 @@ class GlassScreensTest {
         assertEquals("👍 you", TextFieldValue("see you", TextRange(3, 0)).typed("👍").text)
         assertEquals("👍", TextFieldValue("", TextRange.Zero).typed("👍").text)
     }
+
+    private val replies = listOf("On my way", "Okay, thanks!")
+    private fun box(text: String) = TextFieldValue(text, TextRange(text.length))
+
+    @Test fun aQuickReplyFillsAnEmptyBoxAndLeavesTheCursorAfterIt() {
+        val filled = box("").withReply("On my way", replies)
+        assertEquals("On my way", filled.text)
+        assertEquals(TextRange(9), filled.selection)
+        assertEquals("On my way", box("  \n").withReply("On my way", replies).text)
+    }
+
+    @Test fun anotherQuickReplyTakesThePlaceOfTheFirst() {
+        val first = box("").withReply("On my way", replies)
+        assertEquals("Okay, thanks!", first.withReply("Okay, thanks!", replies).text)
+        assertEquals("tapped twice", "On my way", first.withReply("On my way", replies).text)
+    }
+
+    @Test fun aQuickReplyNeverTakesThePlaceOfTheirOwnWords() {
+        assertEquals("Sorry! On my way", box("Sorry! ").withReply("On my way", replies).text)
+        assertEquals("On my way now Okay, thanks!", box("On my way now").withReply("Okay, thanks!", replies).text)
+        val midWord = TextFieldValue("Sorry!", TextRange(2)).withReply("On my way", replies)
+        assertEquals("the cursor goes to the end, wherever it was", TextRange(midWord.text.length), midWord.selection)
+    }
 }

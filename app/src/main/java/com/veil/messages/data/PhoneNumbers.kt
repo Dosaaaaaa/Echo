@@ -21,6 +21,12 @@ object PhoneNumbers {
         return if (d.length >= 7) d.takeLast(10) else address.trim().lowercase()
     }
 
+    /**
+     * Whether a text can be sent here at all. A bank or a shop writes under a name ("VM-ALERTS"),
+     * and there is no number behind it to answer.
+     */
+    fun isNumber(address: String): Boolean = address.any { it.isDigit() } && address.none { it.isLetter() }
+
     /** Match on full equality or a shared 7+ digit suffix (handles country-code differences). */
     fun matches(a: String, b: String): Boolean {
         val x = digits(a)

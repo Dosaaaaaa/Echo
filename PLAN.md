@@ -1540,6 +1540,26 @@ permissions" — it is *find the system component that already holds it.*
 
 ## Parking lot
 
+- **Eight small fixes were built out of turn**, asked for on 26 December 2026 after a review of the
+  app in use. No permission added. A notification opens its conversation and a covered screen keeps
+  its place (`MainActivity`); quick replies fill the box, sentences get their capital, and a sender
+  with no number gets no box (`ui/ChatScreen.kt`, `PhoneNumbers.isNumber`); Settings asks the SMS
+  role whether Echo is the default (`DefaultSms`); an import allows for the phone's own times
+  (`MessageStore.newToEcho`); a message's lines are spaced for the size it is written at. Two older
+  faults stood in the way of the first and went with it. With auto-lock set to wait, a chat left
+  open marked texts as read that nobody had seen. And an `sms:` link that had started Echo came back
+  whenever Android restarted it, on top of the chat a notification had opened. Proved on an
+  Android 15 emulator with invented data, in the debug build. Still open:
+  - Not seen on the phone (Android 16) or in a minified build. Look at the default-SMS row first.
+  - Messages an earlier import doubled stay doubled. Two that say the same thing can be two texts,
+    so nothing removes them.
+  - A text resent long after it failed keeps its first time here, so an import can still double it.
+  - Found on the way, and left alone. The first text of a day lands out of sight when the inbox is
+    open at its top: the new *Today* goes in above the row the list is holding on to. Back on
+    *Change passcode* leaves Echo instead of returning to Settings. Scheduled bubbles and Starred
+    stay at 16 sp whatever the message size. New Message opens without the keyboard. The notice for
+    a picture message opens nothing when tapped, until S14 replaces it.
+
 - **Automatic backup was built out of turn**, asked for on 25 December 2026. `data/AutoBackup.kt`,
   `data/SealedBackup.kt`, `util/BackupFolder.kt`, `util/BackupJob.kt`; no permission added, and
   `RECEIVE_BOOT_COMPLETED`, already in the ledger, is what lets the job outlive a restart. Proved on
@@ -1867,6 +1887,12 @@ session above, or delete it.
   - *Mark all as read*; a large title that collapses as the list scrolls; and
     `PredictiveBackHandler`, so a thread slides out under the thumb — back already goes
     through `BackHandler`, so this adds rather than replaces.
+  - _(Suggested in the review of 26 December 2026, and not decided.)_ Contact photos, which
+    `READ_CONTACTS` already covers, and a person icon where every unsaved number now shows a "9".
+    Plain rows in the inbox, as in Contacts, with the glass kept for search, the tabs and the
+    message box. A sent message that rises out of the box, and water that lies still until a
+    message ripples it. A code drawn large with a Copy button, and cleared after a day. A page
+    behind a person's name: call, mute, starred texts and links.
 
   _(found in the December 2026 audit)_
 

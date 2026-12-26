@@ -11,6 +11,7 @@ import com.veil.messages.data.NO_SUBSCRIPTION
 import com.veil.messages.data.SecureStore
 import com.veil.messages.debug.DebugTools
 import com.veil.messages.util.Contacts
+import com.veil.messages.util.DefaultSms
 import com.veil.messages.util.Notifications
 
 /** Captures inbound text messages and files them into the unified inbox. */
@@ -23,7 +24,7 @@ class SmsReceiver : BroadcastReceiver() {
         ) return
         // Whether Echo is the app the platform hands this text to, or merely one of the
         // listeners the radio broadcast reaches.
-        val isDefault = context.packageName == Telephony.Sms.getDefaultSmsPackage(context)
+        val isDefault = DefaultSms.isDefault(context)
 
         // The debug rig listens and files nothing. It runs beside the real install with
         // RECEIVE_SMS granted, so without this it keeps its own copy of every text the phone

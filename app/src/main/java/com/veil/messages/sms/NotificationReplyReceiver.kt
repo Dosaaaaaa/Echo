@@ -51,6 +51,6 @@ class NotificationReplyReceiver : BroadcastReceiver() {
         MessageStore.markReadForAddress(Channel.SMS, address)
 
         val sender = Contacts.nameFor(context, address)
-        Notifications.showReplied(context, notifId, sender, text)
+        Notifications.showReplied(context, address, notifId, sender, text)
     }
 }

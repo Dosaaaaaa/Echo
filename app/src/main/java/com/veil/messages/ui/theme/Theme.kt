@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 /**
@@ -246,6 +247,12 @@ private val VeilTypography = Typography(
         fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp
     )
 )
+
+/**
+ * How far apart the lines of a message sit, for whatever size it is written at. The body text's own
+ * 21 sp is right at Normal, but it stayed 21 sp at Largest, where the letters are 22.
+ */
+val MessageLineHeight = (21f / 16f).em
 
 @Composable
 fun VeilTheme(

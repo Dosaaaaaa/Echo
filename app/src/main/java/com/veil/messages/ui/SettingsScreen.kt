@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -62,6 +63,7 @@ import com.veil.messages.lock.LockState
 import com.veil.messages.ui.theme.Accent
 import com.veil.messages.ui.theme.DangerRed
 import com.veil.messages.ui.theme.Divider
+import com.veil.messages.ui.theme.MessageLineHeight
 import com.veil.messages.ui.theme.Positive
 import com.veil.messages.ui.theme.SecondaryText
 import com.veil.messages.util.BackupFolder
@@ -545,7 +547,7 @@ private fun RowDivider() {
     HorizontalDivider(color = Divider, modifier = Modifier.padding(start = 52.dp))
 }
 
-/** Editor for the tap-to-send canned replies shown in chats and notifications. */
+/** Editor for the canned replies offered in chats and on notifications. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QuickRepliesSection() {
@@ -554,8 +556,7 @@ private fun QuickRepliesSection() {
 
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(
-            "One-tap canned messages for busy moments. They appear above the keyboard in a chat " +
-                "and as buttons on incoming-message notifications. Nothing is ever sent automatically.",
+            stringResource(R.string.quick_replies_body),
             fontSize = 13.sp, color = SecondaryText, lineHeight = 18.sp
         )
         Spacer(Modifier.height(12.dp))
@@ -580,7 +581,9 @@ private fun QuickRepliesSection() {
                 modifier = Modifier.weight(1f),
                 placeholder = { Text("Add a quick reply") },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done
+                )
             )
             Spacer(Modifier.width(6.dp))
             IconButton(
@@ -615,7 +618,7 @@ private fun AppearanceSection() {
         ) { Appearance.set(look.copy(text = it)) }
         Text(
             stringResource(R.string.look_text_sample), fontSize = look.messageSp.sp,
-            color = SecondaryText, modifier = Modifier.padding(top = 6.dp)
+            lineHeight = MessageLineHeight, color = SecondaryText, modifier = Modifier.padding(top = 6.dp)
         )
     }
 }

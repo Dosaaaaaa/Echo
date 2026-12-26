@@ -115,5 +115,11 @@ data class ImportItem(
     val status: MsgStatus? = null,
     /** Whether the user had already seen it. The SMS importer leaves history read. */
     val read: Boolean = true,
-    val starred: Boolean = false
+    val starred: Boolean = false,
+    /**
+     * When the network was handed it, which is what Echo dates a received text by. The phone goes
+     * by when it arrived and keeps this beside it. 0 where there is nothing to say, as for
+     * anything sent from here.
+     */
+    val sentAt: Long = 0
 )

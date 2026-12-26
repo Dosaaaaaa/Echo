@@ -8,9 +8,9 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
 /**
- * The user's tap-to-send canned replies (e.g. "Can't talk right now"). Stored as an
- * editable list in the encrypted [SecureStore]. Nothing is ever sent automatically —
- * these are just shortcuts the user taps in a chat or from a notification.
+ * The user's canned replies (e.g. "Can't talk right now"). Stored as an editable list in
+ * the encrypted [SecureStore]. Nothing is ever sent automatically — a tap in a chat puts
+ * one in the message box, and a tap on a notification, where there is no box, sends it.
  */
 object QuickReplies {
 
